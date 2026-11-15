@@ -1243,6 +1243,49 @@ unsigned skin_albumart_gen(int handle)
     return 0;
 }
 
+/* The resume point's cached thumbnail, kept from the boot-time palette read
+ * so a blurring %Cl has a picture before any art is buffered. Row-major, the
+ * thumbnail being stored column-major. Freed on the UI thread once real art
+ * is buffered. Filters rendered from it carry handle 0, which buflib never
+ * issues, and the generation current when they ran -- the first art load
+ * moves that on, so a render from the seed never outlives it. */
+static int seed_art = -1;
+static int seed_dim;
+
+/* A render from the seed is stamped with this as its generation (a handle's
+ * own count is never all ones), so it is told apart from a skin's buffer that
+ * has never been rendered, which also reads handle 0. */
+#define SEED_GEN 0xffffffffu
+
+bool skin_albumart_seeded(const struct skin_albumart *aa)
+{
+    return aa && aa->filter_handle > 0 && aa->filtered_art == 0
+           && aa->filtered_gen == SEED_GEN;
+}
+
+static void seed_keep(const fb_data *col_major, int dim)
+{
+    fb_data *dst;
+
+    seed_art = core_alloc((size_t)dim * dim * sizeof(fb_data));
+    if (seed_art <= 0)
+    {
+        seed_art = -1;
+        return;
+    }
+    seed_dim = dim;
+    dst = core_get_data(seed_art);
+    for (int x = 0; x < dim; x++)
+        for (int y = 0; y < dim; y++)
+            dst[y * dim + x] = *col_major++;
+}
+
+static void seed_drop(void)
+{
+    if (seed_art > 0)
+        seed_art = core_free(seed_art);
+}
+
 static bool art_filtered(int handle)
 {
     if (handle <= 0)
@@ -1406,10 +1449,28 @@ void skin_albumart_filter(int aa_slot, struct skin_albumart *aa)
         return;
 
     handle = playback_current_aa_hid(aa_slot);
-    if (handle < 0)
+    if (handle < 0 && !(resizes && seed_art > 0))
         return;                                  /* not buffered yet */
+    if (handle >= 0)
+        seed_drop();
 
     filter_note_avoid(aa, resizes);
+
+    if (handle < 0)
+    {
+        if (skin_albumart_seeded(aa))
+            return;                              /* seed already rendered */
+        core_pin(seed_art);
+        bmp = &(struct bitmap){ .width = seed_dim, .height = seed_dim,
+                                .format = FORMAT_NATIVE,
+                                .data = core_get_data(seed_art) };
+        filter_adapt(aa, bmp);
+        render_filtered(aa, 0, bmp);
+        if (aa->filter_handle > 0)
+            aa->filtered_gen = SEED_GEN;
+        core_unpin(seed_art);
+        return;
+    }
 
     if (resizes ? (aa->filtered_art == handle
                    && aa->filtered_gen == skin_albumart_gen(handle))
@@ -1764,6 +1825,10 @@ void dynamic_colors_seed_resume(void)
 
     if (!palette_from_folder(global_status.resume_art_hash, dim))
         return;
+
+    /* palette_px still holds the thumbnail the palette came from; keeping it
+     * lets the theme's blurred backdrop come up with the colours. */
+    seed_keep(palette_px, dim);
 
     cache.needs_full_update = false;
     cache.needs_screen_clear = false;
