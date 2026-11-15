@@ -1071,9 +1071,12 @@ void draw_album_art(struct gui_wps *gwps, struct skin_albumart *aa,
      * own buffer, at its own size; everything else drew, or will draw, from
      * the buffered bitmap. Only the source differs -- the cropping and
      * alignment below are the same either way. */
+    /* Handle 0 is the boot render from the resume point's thumbnail, which
+     * carries a generation of its own (skin_albumart_seeded()). */
     const bool blurred = aa->filter_handle > 0
                       && aa->filtered_art == handle_id
-                      && aa->filtered_gen == skin_albumart_gen(handle_id);
+                      && (handle_id == 0 ? skin_albumart_seeded(aa)
+                          : aa->filtered_gen == skin_albumart_gen(handle_id));
     const fb_data *pixels;
     struct bitmap *bmp;
     short src_w, src_h;
