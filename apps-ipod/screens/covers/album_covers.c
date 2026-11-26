@@ -687,6 +687,7 @@ static void draw_album_text(void)
 
         static char joint[TAGCACHE_BUFSZ];  /* off the stack */
 
+        lcd_set_foreground(pf_fg2_color);
         get_album_artist(center_index, artisttxt, sizeof(artisttxt));
         artist_line = carousel_caption_fit(db_names_display(artisttxt, joint,
                                                             sizeof(joint)),
