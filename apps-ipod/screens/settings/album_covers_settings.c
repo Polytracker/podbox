@@ -61,6 +61,7 @@ MENUITEM_SETTING(album_covers_center_margin, &global_settings.album_covers_cente
 MENUITEM_SETTING(album_covers_slide_tuck, &global_settings.album_covers_slide_tuck, tilt_only_callback);
 MENUITEM_SETTING(album_covers_parallel_slides, &global_settings.album_covers_parallel_slides, tilt_only_callback);
 MENUITEM_SETTING(album_covers_reflection, &global_settings.album_covers_reflection, NULL);
+MENUITEM_SETTING(album_covers_smooth_edges, &global_settings.album_covers_smooth_edges, NULL);
 MENUITEM_SETTING(album_covers_scroll_speed, &global_settings.album_covers_scroll_speed, NULL);
 MENUITEM_SETTING(album_covers_random_spin, &global_settings.album_covers_random_spin, NULL);
 MENUITEM_SETTING(album_covers_wheel_glide, &global_settings.album_covers_wheel_glide, NULL);
@@ -262,6 +263,7 @@ MAKE_MENU(album_covers_filter_menu, ID2P(LANG_ARTWORK_FILTER),
             CAROUSEL_CUSTOM_COLOUR_ITEM                                 \
             &album_covers_statusbar,                                    \
             &album_covers_reflection,                                   \
+            &album_covers_smooth_edges,                                 \
             &album_covers_view_mode,                                    \
             /* Whichever mode is selected, its own settings follow it. */ \
             &album_covers_center_margin,                                \

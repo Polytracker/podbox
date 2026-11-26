@@ -23,3 +23,4 @@
   installed from it. **Themify 2** has moved to
   [podbox-themes](https://github.com/anthonyfletcher/podbox-themes/releases/latest)
   with the other extra themes.
+- The carousel's angled covers have smoothed edges now (**Smooth Edges**, default 2 px, 0 is Off, in the carousel's Appearance settings), and **Background** has a new choice, **Blurred Art**: the playing album's cover blurred behind the covers.
