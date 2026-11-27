@@ -2712,6 +2712,8 @@ static bool nv_build(const struct nv_req *r)
     return false;
 }
 
+static int nv_scroll_for(int i);
+
 /* The page `r` asks for, on screen at the top or at its focus; false when
  * there is none, the page on screen left as it was */
 static bool nv_open(const struct nv_req *r)
@@ -2732,7 +2734,9 @@ static bool nv_open(const struct nv_req *r)
     nv.text_top = nv.name_y + block + 4;
     nv.scroll = 0;
     nv_clamp_scroll();
-    if (nv.focus_line >= 0)
+    if (nv.focus_line >= 0 && (nv.lines[nv.focus_line].flags & NV_HEAD))
+        nv.scroll = nv_scroll_for(nv.focus_line);   /* a heading at the top */
+    else if (nv.focus_line >= 0)
         nv_scroll_to(nv.focus_line);
     if (nv.cur < 0)
         nv.cur = nv_natural(false);
@@ -3232,11 +3236,14 @@ static bool nv_section(int i)
            && !memcmp(nv.text + nv.lines[i].off, TL_HEAD_OPEN, 3);
 }
 
-/* The scroll that puts line `i` at the top, under the slim bar */
+/* The scroll that puts line `i` at the top, under the slim bar when the
+ * bar shows at that scroll (once the title has gone up past it) */
 static int nv_scroll_for(int i)
 {
-    int s = nv.text_top + nv.lines[i].y - (nv_bar_shown() ? NV_ROW : 0);
+    int s = nv.text_top + nv.lines[i].y;
 
+    if (nv.name_y - (s - NV_ROW) + nv.name_h <= NV_ROW - 4)
+        s -= NV_ROW;
     return MAX(0, MIN(s, nv.max_scroll));
 }
 
