@@ -1028,6 +1028,29 @@ static int nv_track_row(struct text_layout *tl, unsigned char *s, size_t n)
     return tl_text_width(tl, s, j, &st);
 }
 
+/* A row that starts with an album's ◉ or a track's ♪ and a space, marks
+ * about it, as a scraped page lists someone's other albums and tracks: the
+ * column the titles start at, with `*first` how far in the icon is set so
+ * that its title starts there (narrower icons set right), or -1 */
+static int nv_icon_row(struct text_layout *tl, unsigned char *s,
+                       size_t n, int *first)
+{
+    static const char album[] = "\xe2\x97\x89", track[] = "\xe2\x99\xaa";
+    size_t j = 0;
+    int wa, wt, w;
+
+    while (j + 3 <= n && s[j] == 0xee && s[j + 1] == 0x80)
+        j += 3;
+    if (j + 4 > n || s[j + 3] != ' '
+        || (memcmp(s + j, album, 3) && memcmp(s + j, track, 3)))
+        return -1;
+    wa = tl_literal_width(tl, album);
+    wt = tl_literal_width(tl, track);
+    w = memcmp(s + j, album, 3) ? wt : wa;
+    *first = MAX(wa, wt) - w;
+    return MAX(wa, wt) + tl_literal_width(tl, " ");
+}
+
 /* The page laid out whole: each line's place in the text and what it is */
 static void nv_layout(void)
 {
@@ -1066,6 +1089,8 @@ static void nv_layout(void)
             if (item < 0 && !head
                 && (item = nv_track_row(&tl, s + skip, avail - skip)) >= 0)
                 first = 0;
+            if (item < 0 && !head)
+                item = nv_icon_row(&tl, s + skip, avail - skip, &first);
             if (bullet >= 0)
                 bullet += indent;
             indent += first;
