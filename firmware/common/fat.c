@@ -35,6 +35,7 @@
 #include "debug.h"
 #include "panic.h"
 #include "disk.h"
+#include "kernel.h"
 /*#define LOGF_ENABLE*/
 #include "logf.h"
 
@@ -295,6 +296,9 @@ static struct bpb
 static uint8_t fat_bounce_buffers[NUM_VOLUMES][BOUNCE_SECTOR_SIZE*FAT_BOUNCE_SECTORS] STORAGE_ALIGN_ATTR;
 #define FAT_BOUNCE_BUFFER(bpb) \
     (fat_bounce_buffers[IF_MV_VOL((bpb)->volume)])
+/* One user of the bounce buffers at a time: a reader released by the storage
+ * driver can be preempted before it copies its sectors out */
+static struct mutex fat_bounce_mutex SHAREDBSS_ATTR;
 #endif
 
 #define IS_FAT_SECTOR(bpb, sector) \
@@ -2555,6 +2559,7 @@ static long transfer(struct bpb *fat_bpb, sector_t start, long count,
 #ifdef STORAGE_NEEDS_BOUNCE_BUFFER
     if(UNLIKELY(STORAGE_OVERLAP((uintptr_t)buf))) {
         void* xfer_buf = FAT_BOUNCE_BUFFER(fat_bpb);
+        mutex_lock(&fat_bounce_mutex);
         while(count > 0) {
             int xfer_count = MIN(count*LOG_SECTOR_SIZE(fat_bpb), (FAT_BOUNCE_SECTORS * BOUNCE_SECTOR_SIZE)) / LOG_SECTOR_SIZE(fat_bpb);
 
@@ -2575,6 +2580,7 @@ static long transfer(struct bpb *fat_bpb, sector_t start, long count,
             start += xfer_count;
             count -= xfer_count;
         }
+        mutex_unlock(&fat_bounce_mutex);
     } else {
 #endif
         if(write) {
@@ -3248,6 +3254,9 @@ void fat_empty_fat_direntry(struct fat_direntry *entry)
 
 void fat_init(void)
 {
+#ifdef STORAGE_NEEDS_BOUNCE_BUFFER
+    mutex_init(&fat_bounce_mutex);
+#endif
     dc_lock_cache();
 
     /* mark the possible volumes as not mounted */
