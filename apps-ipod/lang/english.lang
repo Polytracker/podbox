@@ -28420,21 +28420,21 @@
 </phrase>
 <phrase>
   id: LANG_NOTES_HOLD_PLAY
-  desc: liner notes setting: what holding Play does on a page
+  desc: liner notes setting: what a long press of Play does on a page
   user: core
   <source>
-    *: "Hold Play"
+    *: "Long Press Play"
   </source>
   <dest>
-    *: "Hold Play"
+    *: "Long Press Play"
   </dest>
   <voice>
-    *: "Hold Play"
+    *: "Long Press Play"
   </voice>
 </phrase>
 <phrase>
   id: LANG_NOTES_NOTHING
-  desc: liner notes Hold Play choice: holding Play does nothing
+  desc: liner notes Long Press Play choice: a long press of Play does nothing
   user: core
   <source>
     *: "Nothing"
