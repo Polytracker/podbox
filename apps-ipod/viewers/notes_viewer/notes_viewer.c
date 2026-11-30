@@ -139,6 +139,8 @@
 #define NV_PULL     2       /* part of a pull line: the rule beside it */
 #define NV_DIM      4       /* starts inside dim text */
 #define NV_MINOR    8       /* part of a `##` heading or deeper: underlined */
+#define NV_ICON     16      /* a ◉ or ♪ row: its icon drawn apart */
+#define NV_TICON    32      /* ... and the icon a track's ♪ */
 
 struct nv_line
 {
@@ -1030,10 +1032,12 @@ static int nv_track_row(struct text_layout *tl, unsigned char *s, size_t n)
 
 /* A row that starts with an album's ◉ or a track's ♪ and a space, marks
  * about it, as a scraped page lists someone's other albums and tracks: the
- * column the titles start at, with `*first` how far in the icon is set so
- * that its title starts there (narrower icons set right), or -1 */
+ * column the titles start at, or -1. `*is_track` says the icon is a
+ * track's; `*lead` is how many bytes of marks come before it, and `*first`
+ * how far in the icon is set when it is drawn with the text (narrower
+ * icons set right, so the title starts at the column) */
 static int nv_icon_row(struct text_layout *tl, unsigned char *s,
-                       size_t n, int *first)
+                       size_t n, int *first, bool *is_track, size_t *lead)
 {
     static const char album[] = "\xe2\x97\x89", track[] = "\xe2\x99\xaa";
     size_t j = 0;
@@ -1046,7 +1050,9 @@ static int nv_icon_row(struct text_layout *tl, unsigned char *s,
         return -1;
     wa = tl_literal_width(tl, album);
     wt = tl_literal_width(tl, track);
-    w = memcmp(s + j, album, 3) ? wt : wa;
+    *is_track = memcmp(s + j, album, 3) != 0;
+    *lead = j;
+    w = *is_track ? wt : wa;
     *first = MAX(wa, wt) - w;
     return MAX(wa, wt) + tl_literal_width(tl, " ");
 }
@@ -1076,6 +1082,7 @@ static void nv_layout(void)
         bool opens = avail >= 3 && !memcmp(s, TL_QUOTE, 3);
         bool pull = quote || opens;
         int indent = pull ? nv.quote_indent : 0, first, bullet = -1;
+        unsigned icon = 0;
 
         if (item >= 0)
             indent += item;
@@ -1090,7 +1097,23 @@ static void nv_layout(void)
                 && (item = nv_track_row(&tl, s + skip, avail - skip)) >= 0)
                 first = 0;
             if (item < 0 && !head)
-                item = nv_icon_row(&tl, s + skip, avail - skip, &first);
+            {
+                bool is_track;
+                size_t lead;
+
+                item = nv_icon_row(&tl, s + skip, avail - skip, &first,
+                                   &is_track, &lead);
+                if (item >= 0 && skip == 0 && lead == 0)
+                {
+                    /* The icon is drawn apart, centred in its column, and
+                     * the line starts at the title */
+                    icon = NV_ICON | (is_track ? NV_TICON : 0);
+                    first = item;
+                    s += 4;
+                    avail -= 4;
+                    off += 4;
+                }
+            }
             if (bullet >= 0)
                 bullet += indent;
             indent += first;
@@ -1110,7 +1133,8 @@ static void nv_layout(void)
         l->bullet = bullet;
         y += l->ln.height;
         l->flags = (head ? NV_HEAD : 0) | (pull ? NV_PULL : 0)
-                   | (dim ? NV_DIM : 0) | (lesser ? NV_MINOR : 0);
+                   | (dim ? NV_DIM : 0) | (lesser ? NV_MINOR : 0)
+                   | icon;
 
         for (i = 0; i + 3 <= l->ln.used; i++)
             if (s[i] == 0xee && s[i + 1] == 0x80)
@@ -1535,6 +1559,40 @@ static void nv_draw_current(const struct text_layout *tl, int i, int y)
     screens[SCREEN_MAIN].fillrect(x - 2, y, w + 4, l->ln.height);
 }
 
+/* The playing track's entry, or -1: found again only when the track
+ * changes */
+static int nv_playing = -1;
+
+/* Whether line i is a ♪ row whose track is playing: its icon is drawn in
+ * the accent colour, and no note goes beside it */
+static bool nv_ticon_playing(int i)
+{
+    int k;
+
+    if (nv_playing < 0 || !(nv.lines[i].flags & NV_TICON))
+        return false;
+    for (k = 0; k < nv.nlinks; k++)
+        if (nv.links[k].line == i)
+            return nv.links[k].t.to == NOTES_TO_TRACK && !nv.links[k].t.notes
+                   && nv.links[k].t.track == nv_playing;
+    return false;
+}
+
+/* A ◉ or ♪ row's icon, centred in the column before its title */
+static void nv_draw_icon(struct text_layout *tl, const struct nv_line *l,
+                         int y, unsigned colour)
+{
+    static const char album[] = "\xe2\x97\x89", track[] = "\xe2\x99\xaa";
+    int wa = tl_literal_width(tl, album), wt = tl_literal_width(tl, track);
+    int col = MAX(wa, wt) + tl_literal_width(tl, " ");
+    bool is_track = l->flags & NV_TICON;
+    int w = is_track ? wt : wa;
+
+    screens[SCREEN_MAIN].set_foreground(colour);
+    screens[SCREEN_MAIN].putsxy(l->ln.indent - col + (MAX(wa, wt) - w) / 2,
+                                y, is_track ? track : album);
+}
+
 static void nv_draw_lines(void)
 {
     struct screen *d = &screens[SCREEN_MAIN];
@@ -1573,6 +1631,8 @@ static void nv_draw_lines(void)
         d->set_foreground(colour);
         if (l->ln.draw > 0)
             tl_draw_line(&tl, nv.text + l->off, &l->ln, y);
+        if (l->flags & NV_ICON)
+            nv_draw_icon(&tl, l, y, nv_ticon_playing(i) ? nv.accent : tl.fg);
         if ((l->flags & NV_HEAD) && l->ln.draw > 0
             && (!tl.head_bold
                 || ((l->flags & NV_MINOR) && !tl.minor_bold)))
@@ -1647,10 +1707,7 @@ static void nv_draw_scroll_bar(void)
     screens[SCREEN_MAIN].fillrect(LCD_WIDTH - NV_BAR_W - 2, y, NV_BAR_W, h);
 }
 
-/* The playing track's entry, or -1: found again only when the track
- * changes. True when it changed. */
-static int nv_playing = -1;
-
+/* True when the playing track changed */
 static bool nv_playing_changed(void)
 {
     static char path[MAX_PATH];
@@ -1689,6 +1746,7 @@ static void nv_draw_playing(void)
                 - (int)ARRAYLEN(note) + 1;
 
         if (lk->t.to != NOTES_TO_TRACK || lk->t.notes
+            || (l->flags & NV_TICON)
             || lk->t.track != nv_playing || lk->t.album != nv.doc.album
             || y < 0 || y + (int)ARRAYLEN(note) > LCD_HEIGHT - nv_foot())
             continue;
