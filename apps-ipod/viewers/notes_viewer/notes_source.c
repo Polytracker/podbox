@@ -2105,6 +2105,8 @@ static void ns_part_of(struct notes_doc *d, const char *name)
 {
     struct tagcache_album row;
     int album = notes_album_named(name, strlen(name), d->artist);
+    char title[sizeof(d->title)], part[64];
+    const char *s, *last = NULL;
 
     if (album < 0 || !tagcache_album_get(album, &row)
         || (d->kind == NOTES_PAGE_ALBUM && d->album == album))
@@ -2114,6 +2116,15 @@ static void ns_part_of(struct notes_doc *d, const char *name)
     d->artist = row.artist_art_hash;
     d->artist_seek = row.artist_seek;
     d->part = true;
+    /* The title is the album's own and the part its file names: a file name
+     * can't hold every character an album's can (no ":" on FAT) */
+    for (s = d->title; (s = strstr(s, " - ")); s += 3)
+        last = s;
+    if (last && notes_album_title(album, title, sizeof(title)))
+    {
+        strlcpy(part, last, sizeof(part));
+        snprintf(d->title, sizeof(d->title), "%s%s", title, part);
+    }
 }
 
 /* The album's other pages its files' names give, beside `pages`' `n`:
