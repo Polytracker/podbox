@@ -28447,6 +28447,48 @@
   </voice>
 </phrase>
 <phrase>
+  id: LANG_NOTES_PAGE_TURNS
+  desc: liner notes setting: whether Left and Right turn a screen of text, and on which press
+  user: core
+  <source>
+    *: "Page Turns"
+  </source>
+  <dest>
+    *: "Page Turns"
+  </dest>
+  <voice>
+    *: "Page Turns"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NOTES_TURNS_HOLD
+  desc: liner notes Page Turns choice: holding Left or Right turns a screen
+  user: core
+  <source>
+    *: "Hold Left-Right"
+  </source>
+  <dest>
+    *: "Hold Left-Right"
+  </dest>
+  <voice>
+    *: "Hold Left Right"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NOTES_TURNS_PRESS
+  desc: liner notes Page Turns choice: pressing Left or Right turns a screen, and holding them goes back and forward
+  user: core
+  <source>
+    *: "Press Left-Right"
+  </source>
+  <dest>
+    *: "Press Left-Right"
+  </dest>
+  <voice>
+    *: "Press Left Right"
+  </voice>
+</phrase>
+<phrase>
   id: LANG_NOTES_BACKGROUND
   desc: liner notes setting: what lies behind a page's text
   user: core

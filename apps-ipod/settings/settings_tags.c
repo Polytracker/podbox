@@ -240,6 +240,7 @@ static const struct tag_row tag_rows[] = {
 { "liner notes when playing", TAG_LIBRARY|TAG_PLAYBACK,           "notes play stay page now playing" },
 { "liner notes play button", TAG_LIBRARY|TAG_PLAYBACK,            "notes play pause button now playing menu top headings next section" },
 { "liner notes hold play", TAG_LIBRARY|TAG_PLAYBACK,              "notes play long press hold pause now playing" },
+{ "liner notes page turns", TAG_LIBRARY,                          "notes page turn screen e-reader left right next previous long press hold" },
 { "trim titles",         TAG_LIBRARY|TAG_APPEARANCE,             "tidy shorten feat remaster version" },
 { "segregate audiobooks", TAG_LIBRARY,                           "audiobook books spoken word" },
 { "segregate podcasts",  TAG_LIBRARY,                            "podcast show episode spoken word" },

@@ -33,10 +33,12 @@
  * of a page the first, the keyclick sounding only as one becomes current.
  * The wheel scrolls; a click moves between two links on
  * one line before the text moves on, and at the end of a page, or on a page
- * too short to scroll, it moves the current link on instead. Select or Right
+ * too short to scroll, it moves the current link on instead. Select
  * follows it, Select held offers what can be done with it -- nothing, for a
  * link that can only be opened -- and Left goes back along the last
- * NV_HISTORY pages, each where it was left. Play plays an album page's album
+ * NV_HISTORY pages, each where it was left, and Right forward again along
+ * those gone back from. Page Turns makes Left and Right, held or pressed,
+ * turn a screen of text, and the other press back and forward. Play plays an album page's album
  * when it is not the one playing, and is pause and play anywhere else. Menu
  * leaves; Menu held offers the same for the page itself, Move Banner, and
  * the colour and banner settings, below the other pages of an album's: its
@@ -243,6 +245,8 @@ static struct
     struct nv_link *links;
     int nlinks, cur;            /* the current link, or -1 */
     int text_top, name_y, scroll, max_scroll;
+    int tail;                   /* past the text's end a page turn went,
+                                   while the screen is still past it */
     int focus_line;             /* a track's line to open at, or -1 */
     struct name_index ix;
 
@@ -256,6 +260,10 @@ static struct
 
     struct nv_hist hist[NV_HISTORY];
     int nhist;
+    /* the pages gone back from, the latest last: >>| opens them again, and
+     * opening a link lets them go */
+    struct nv_hist fwd[NV_HISTORY];
+    int nfwd;
 
     /* the page's album's other pages, its own first, and their names */
     struct notes_target pages[NV_PAGES_MAX];
@@ -1474,6 +1482,10 @@ static void nv_clamp_scroll(void)
         content += nv.lines[nv.nlines - 1].y
                    + nv.lines[nv.nlines - 1].ln.height;
     nv.max_scroll = MAX(0, content - (LCD_HEIGHT - nv_foot()));
+    if (nv.scroll > nv.max_scroll && nv.tail > 0)
+        nv.max_scroll += nv.tail;
+    else
+        nv.tail = 0;
     nv.scroll = MAX(0, MIN(nv.scroll, nv.max_scroll));
 }
 
@@ -2295,6 +2307,8 @@ MENUITEM_SETTING(nv_subheadings_item,
                  nv_setting_callback);
 MENUITEM_SETTING(nv_scroll_bar_item, &global_settings.liner_notes_scroll_bar,
                  nv_setting_callback);
+MENUITEM_SETTING(nv_page_turns_item, &global_settings.liner_notes_page_turns,
+                 NULL);
 MAKE_MENU(nv_menu, ID2P(LANG_ONPLAY_MENU_TITLE), NULL, Icon_NOICON,
           &nv_page_0, &nv_page_1, &nv_page_2, &nv_page_3, &nv_page_4,
           &nv_page_5, &nv_page_6, &nv_page_7, &nv_play_item, &nv_next_item, &nv_last_item, &nv_go_album_item,
@@ -2302,7 +2316,7 @@ MAKE_MENU(nv_menu, ID2P(LANG_ONPLAY_MENU_TITLE), NULL, Icon_NOICON,
           &nv_text_item, &nv_links_item, &nv_page_item, &nv_dim_item,
           &nv_heads_item, &nv_quote_item, &nv_background_item,
           &nv_banners_item, &nv_progress_item, &nv_subheadings_item,
-          &nv_scroll_bar_item);
+          &nv_scroll_bar_item, &nv_page_turns_item);
 
 /* The settings the page's menu offers, to see whether one changed */
 static uint32_t nv_settings_sum(void)
@@ -2824,7 +2838,7 @@ static bool nv_refind(void)
     static char name[NV_NAME_MAX];
     struct nv_req r = { NV_BY_LINK, { 0 }, NULL, name, -1, NULL };
 
-    nv.nhist = 0;
+    nv.nhist = nv.nfwd = 0;
     /* a file page by its address, its album found again */
     if (nv.file[0])
     {
@@ -2854,16 +2868,21 @@ static int nv_fresh(void)
     return 0;
 }
 
-/* `h` onto the history, its oldest let go when it is full */
+/* `h` onto a history of `*n` pages, its oldest let go when it is full */
+static void nv_push_on(struct nv_hist *list, int *n, const struct nv_hist *h)
+{
+    if (*n == NV_HISTORY)
+    {
+        memmove(&list[0], &list[1], sizeof(list[0]) * (NV_HISTORY - 1));
+        (*n)--;
+    }
+    list[(*n)++] = *h;
+}
+
+/* `h` onto the way back */
 static void nv_push(const struct nv_hist *h)
 {
-    if (nv.nhist == NV_HISTORY)
-    {
-        memmove(&nv.hist[0], &nv.hist[1],
-                sizeof(nv.hist[0]) * (NV_HISTORY - 1));
-        nv.nhist--;
-    }
-    nv.hist[nv.nhist++] = *h;
+    nv_push_on(nv.hist, &nv.nhist, h);
 }
 
 /* The page left, as the history keeps it */
@@ -2885,6 +2904,7 @@ static void nv_follow(const struct notes_target *t, const char *file)
     if (!nv_open_target(t, file))
         return;
     nv_push(&h);
+    nv.nfwd = 0;
     nv_draw();
 }
 
@@ -2948,6 +2968,7 @@ static void nv_to_section(uint32_t key)
         return;
     nv_left(&h);
     nv_push(&h);
+    nv.nfwd = 0;
     nv_scroll_to(i);
     nv.cur = nv_natural(false);
     nv_draw();
@@ -2966,22 +2987,46 @@ static bool nv_same_page(const struct notes_target *a,
                || a->key == b->key);
 }
 
-/* Back to the page before, where it was left; false when there is none */
+/* Page `h` opened, where it was left */
+static void nv_return(const struct nv_hist *h)
+{
+    if (nv_open_target(&h->t, h->file))
+    {
+        nv.scroll = h->scroll;
+        nv_clamp_scroll();
+        nv.cur = h->cur >= 0 && h->cur < nv.nlinks ? h->cur
+                                                    : nv_natural(false);
+    }
+    nv_draw();
+}
+
+/* Back to the page before, where it was left, the page left going on the
+ * way forward; false when there is none */
 static bool nv_back(void)
 {
-    static struct nv_hist h;
+    static struct nv_hist h, here;
 
     if (!nv.nhist)
         return false;
     h = nv.hist[--nv.nhist];
-    if (nv_open_target(&h.t, h.file))
-    {
-        nv.scroll = h.scroll;
-        nv_clamp_scroll();
-        nv.cur = h.cur >= 0 && h.cur < nv.nlinks ? h.cur : nv_natural(false);
-    }
-    nv_draw();
+    nv_left(&here);
+    nv_push_on(nv.fwd, &nv.nfwd, &here);
+    nv_return(&h);
     return true;
+}
+
+/* Forward again to the page last gone back from, the page left going on
+ * the way back; nothing when there is none */
+static void nv_forward(void)
+{
+    static struct nv_hist h, here;
+
+    if (!nv.nfwd)
+        return;
+    h = nv.fwd[--nv.nfwd];
+    nv_left(&here);
+    nv_push(&here);
+    nv_return(&h);
 }
 
 /* Whether the album row `album` is the one playing */
@@ -3296,13 +3341,86 @@ static bool nv_section(int i)
 
 /* The scroll that puts line `i` at the top, under the slim bar when the
  * bar shows at that scroll (once the title has gone up past it) */
-static int nv_scroll_for(int i)
+static int nv_scroll_unclamped(int i)
 {
     int s = nv.text_top + nv.lines[i].y;
 
     if (nv.name_y - (s - NV_ROW) + nv.name_h <= NV_ROW - 4)
         s -= NV_ROW;
-    return MAX(0, MIN(s, nv.max_scroll));
+    return MAX(0, s);
+}
+
+static int nv_scroll_for(int i)
+{
+    return MIN(nv_scroll_unclamped(i), nv.max_scroll);
+}
+
+/* The first row the text shows at scroll `s`: under the slim bar once the
+ * title has gone up past it */
+static int nv_top_at(int s)
+{
+    return nv.name_y - s + nv.name_h <= NV_ROW - 4 ? NV_ROW : 0;
+}
+
+/* Line `i`'s bottom on the screen at scroll `s` */
+static int nv_bottom_at(int i, int s)
+{
+    return nv.text_top + nv.lines[i].y + nv.lines[i].ln.height - s;
+}
+
+/* A screen of text on, or back for `dir` < 0, as an e-reader turns a page:
+ * on, the line the screen cut off, or the first below it, comes to the
+ * top; back, as far up as keeps the line that was at the top just below
+ * the screen. The first link shown whole is made current. */
+static void nv_turn(int dir)
+{
+    int foot = LCD_HEIGHT - nv_foot(), was = nv.scroll, i, k;
+
+    if (dir > 0)
+    {
+        if (nv.scroll >= nv.max_scroll)
+            return;
+        for (i = 0; i < nv.nlines && nv_bottom_at(i, nv.scroll) <= foot; i++)
+            ;
+        nv.scroll = i < nv.nlines ? nv_scroll_unclamped(i) : nv.max_scroll;
+        /* the last screen starts with a whole line too, blank below the
+         * text's end, as an e-reader's last page */
+        if (nv.scroll > nv.max_scroll)
+            nv.tail = nv.scroll - (nv.max_scroll - nv.tail);
+        /* a line taller than the screen: on by a screen instead */
+        if (nv.scroll <= was)
+            nv.scroll = MIN(was + foot - nv_top_at(was), nv.max_scroll);
+    }
+    else
+    {
+        if (nv.scroll <= 0)
+            return;
+        /* the first line shown whole: the new screen ends above it */
+        for (i = 0; i < nv.nlines
+                    && nv.text_top + nv.lines[i].y - nv.scroll
+                       < nv_top_at(nv.scroll); i++)
+            ;
+        if (i == 0 || nv_bottom_at(i - 1, 0) <= foot)
+            nv.scroll = 0;
+        else
+        {
+            /* the highest line that still keeps line i - 1 on the screen */
+            for (k = i - 1; k > 0
+                 && nv_bottom_at(i - 1, nv_scroll_for(k - 1)) <= foot; k--)
+                ;
+            nv.scroll = nv_scroll_for(k);
+            if (nv.scroll >= was)
+                nv.scroll = MAX(0, was - (foot - nv_top_at(was)));
+        }
+    }
+    nv_clamp_scroll();
+    if (nv.scroll == was)
+        return;
+    nv.cur = -1;
+    for (k = 0; k < nv.nlinks && nv.cur < 0; k++)
+        if (nv_link_shown(k))
+            nv.cur = k;
+    nv_draw();
 }
 
 /* Section heading `i` made the place: at the top, and current, if it is a
@@ -3423,6 +3541,7 @@ static int nv_run(const struct nv_req *r)
 {
     int ret = GO_TO_PREVIOUS;
     bool shown = false;
+    bool held = false;          /* Left or Right held, and acted on */
 
     if (!nv_claim())
         return GO_TO_PREVIOUS;
@@ -3430,7 +3549,7 @@ static int nv_run(const struct nv_req *r)
      * kept while its numbers hold: the library and the pages as they were
      * when that page was made */
     if (nv_stale())
-        nv.nhist = 0;
+        nv.nhist = nv.nfwd = 0;
     nv.play_album = nv.play_track = -1;
     push_current_activity(ACTIVITY_TEXTVIEWER);
     nv_setup_screen();
@@ -3448,14 +3567,17 @@ static int nv_run(const struct nv_req *r)
     }
     shown = true;
     nv_playing_changed();
-    /* Coming back to the page left, it is not a page to go back to */
+    /* Coming back to the page left, it is not a page to go back to, and
+     * the way forward from it holds; any other page starts a new one */
     if (nv.nhist && nv_same_page(&nv.hist[nv.nhist - 1].t, &nv.t))
         nv.nhist--;
+    else
+        nv.nfwd = 0;
     nv_draw();
 
     while (1)
     {
-        int action, go, fresh = 1;
+        int action, go, turns, fresh = 1;
 
         keyclick_set_callback(nv_keyclick, NULL);
         action = get_action(CONTEXT_WPS, nv_dirty ? TIMEOUT_NOBLOCK : NV_POLL);
@@ -3466,6 +3588,8 @@ static int nv_run(const struct nv_req *r)
             case ACTION_WPS_SKIPNEXT:
             case ACTION_WPS_CONTEXT:
             case ACTION_WPS_SKIPPREV:
+            case ACTION_WPS_SEEKFWD:
+            case ACTION_WPS_SEEKBACK:
             case ACTION_WPS_PLAY:
             case ACTION_WPS_QUICKSCREEN:
                 if ((fresh = nv_fresh()) < 0)
@@ -3475,15 +3599,54 @@ static int nv_run(const struct nv_req *r)
         if (!fresh)
             continue;
 
+        /* Left and Right, pressed or held, as Page Turns makes them: the
+         * hold acts once, at its first repeat, and the rest of it waits for
+         * the release */
+        if (action == ACTION_WPS_SEEKFWD || action == ACTION_WPS_SEEKBACK)
+        {
+            if (held)
+                continue;
+            held = true;
+        }
+        else if (action == ACTION_WPS_STOPSEEK)
+            held = false;
+        turns = global_settings.liner_notes_page_turns;
+        if ((action == ACTION_WPS_SKIPNEXT || action == ACTION_WPS_SKIPPREV)
+            == (turns == NOTES_TURNS_PRESS) && turns != NOTES_TURNS_OFF)
+        {
+            if (action == ACTION_WPS_SKIPNEXT
+                || action == ACTION_WPS_SEEKFWD)
+            {
+                nv_turn(1);
+                continue;
+            }
+            if (action == ACTION_WPS_SKIPPREV
+                || action == ACTION_WPS_SEEKBACK)
+            {
+                nv_turn(-1);
+                continue;
+            }
+        }
+        if (turns == NOTES_TURNS_PRESS)
+        {
+            if (action == ACTION_WPS_SEEKFWD)
+                action = ACTION_WPS_SKIPNEXT;
+            else if (action == ACTION_WPS_SEEKBACK)
+                action = ACTION_WPS_SKIPPREV;
+        }
+
         switch (action)
         {
             case ACTION_WPS_BROWSE:             /* Select */
-            case ACTION_WPS_SKIPNEXT:           /* Right */
                 if ((go = nv_select()) >= 0)
                 {
                     ret = go;
                     goto done;
                 }
+                break;
+
+            case ACTION_WPS_SKIPNEXT:           /* Right: forward */
+                nv_forward();
                 break;
 
             case ACTION_WPS_CONTEXT:            /* Select held */

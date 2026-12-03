@@ -253,12 +253,20 @@ becomes current, so you can hear where the links are.
 | Button | Does |
 |---|---|
 | Wheel | Scrolls. Two links on one line take a click each before the text moves on; at the end of a page, and on a page too short to scroll, the clicks move the current link on instead |
-| `Select`, `>>\|` | Opens the current link. A track of the page's own album plays the album from that track |
+| `Select` | Opens the current link. A track of the page's own album plays the album from that track |
 | `Select` held | The current link's menu |
 | `\|<<` | Back to the page before, where you left it. On the first page, leaves the screen. Leaving and coming back keeps the way back: the page you left is the page before |
+| `>>\|` | Forward again to a page you went back from, where you left it, a page a press. Opening a link with `Select` starts a new way forward, so there is nothing to go forward to, and the button does nothing |
 | `Play` | On an album's page, plays the album when it isn't the one playing; elsewhere, pauses and plays |
 | `Menu` | Leaves the screen |
 | `Menu` held | The page's menu |
+
+`Page Turns`, in `Settings > Library > Music > Liner Notes and
+Biographies`, turns `|<<` and `>>|` into page turns, a screenful of text at
+a time with no line cut in half at the top or repeated from the last
+screen. `Hold Left-Right` turns a page when either is held, and leaves the
+press as above; `Press Left-Right` turns a page on a press, and going back
+and forward moves to holding them.
 
 A link's menu, for an album or a track, has `Play`, `Play Next` and `Play
 Last`; an album's has `Go to Album` too, which opens it in `Music`, and an

@@ -66,6 +66,15 @@ enum
     NOTES_HOLD_WPS,             /* to Now Playing */
 };
 
+/* liner_notes_page_turns: whether Left and Right turn a screen of text, and
+ * on which press; the other press goes back and forward */
+enum
+{
+    NOTES_TURNS_OFF = 0,
+    NOTES_TURNS_HOLD,           /* held */
+    NOTES_TURNS_PRESS,          /* pressed; held, back and forward */
+};
+
 /* Under Custom, where the text, the links or the page take their colour */
 enum
 {

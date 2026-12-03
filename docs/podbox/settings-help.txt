@@ -893,6 +893,12 @@ to the now-playing screen. Under Play Button's Now Playing, a long press
 always pauses. Holding Play on, Hold Play (shutdown), still switches the
 player off.
 
+[liner notes page turns]
+Whether Left and Right turn a page of text a screen at a time, like an
+e-reader: the next screen starts with the first line the last one did not
+show whole. Hold Left-Right turns a page when either is held. Press
+Left-Right turns a page on a press, and going back and forward needs a hold.
+
 [art cache album source]
 Where covers of albums, books and podcasts come from: the image in the folder,
 the art embedded in the files, or both, the first named taking precedence. An

@@ -2220,6 +2220,11 @@ const struct settings_list settings[] = {
                    "nothing,pause,now playing", NULL, 3,
                    ID2P(LANG_NOTES_NOTHING), ID2P(LANG_PAUSE),
                    ID2P(LANG_NOW_PLAYING)),
+    CHOICE_SETTING(F_BANFROMQS, liner_notes_page_turns,
+                   LANG_NOTES_PAGE_TURNS, NOTES_TURNS_OFF,
+                   "liner notes page turns", "off,hold,press", NULL, 3,
+                   ID2P(LANG_OFF), ID2P(LANG_NOTES_TURNS_HOLD),
+                   ID2P(LANG_NOTES_TURNS_PRESS)),
     /* Named by the rows themselves, so the setting reads as what it hides */
     OFFON_SETTING(F_BANFROMQS, show_all_tracks_row, LANG_TAGNAVI_ALL_TRACKS,
                   true, "show all tracks row", NULL),
