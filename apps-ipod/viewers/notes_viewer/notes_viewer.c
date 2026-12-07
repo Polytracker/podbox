@@ -25,18 +25,20 @@
  *     off the progress line.
  *   - Everything lives in the app buffer, never core_alloc(): the screen is
  *     used while music plays, and taking memory from the audio buffer stops
- *     the track. One banner is kept, the one on screen, so opening its page
- *     again does not make it again; going back to another page does.
+ *     the track. Two banners are kept, so going back to the page before
+ *     does not make its banner again.
  *
  * Links are drawn in the accent colour, and one is current, drawn inverted:
  * the one nearest the reading line, a third of the way down, or at the top
  * of a page the first, the keyclick sounding only as one becomes current.
  * The wheel scrolls; a click moves between two links on
  * one line before the text moves on, and at the end of a page, or on a page
- * too short to scroll, it moves the current link on instead. Select or Right
+ * too short to scroll, it moves the current link on instead. Select
  * follows it, Select held offers what can be done with it -- nothing, for a
  * link that can only be opened -- and Left goes back along the last
- * NV_HISTORY pages, each where it was left. Play plays an album page's album
+ * NV_HISTORY pages, each where it was left, and Right forward again along
+ * those gone back from. Page Turns makes Left and Right, held or pressed,
+ * turn a screen of text, and the other press back and forward. Play plays an album page's album
  * when it is not the one playing, and is pause and play anywhere else. Menu
  * leaves; Menu held offers the same for the page itself, Move Banner, and
  * the colour and banner settings, below the other pages of an album's: its
@@ -73,7 +75,6 @@
 #include "draw/screen_access.h"
 #include "draw/viewport.h"
 #include "draw/color.h"
-#include "draw/grey_art.h"              /* grey_exact */
 #include "skin/skin_albumart_color.h"   /* dynamic_colors_resolve */
 #include "widgets/splash.h"
 #include "widgets/menu.h"
@@ -88,6 +89,8 @@
 #include "screens/playback/wps.h"       /* wps_do_playpause */
 #include "screens/browse/browser_db.h"  /* Go to Album, Go to Artist */
 #include "metadata/art_cache.h"
+#include "metadata/art_sizes.h"             /* AA_COLUMNS */
+#include "draw/img_filter.h"                /* Blurred */
 #include "metadata/art_banner.h"
 #include "metadata/art_name.h"
 #include "metadata/name_index.h"
@@ -108,6 +111,8 @@
 #define NV_MARGIN_L     10
 #define NV_MARGIN_R     12
 #define NV_PROGRESS     2           /* the progress line along the foot */
+#define NV_BAR_W        3           /* Scroll Bar's handle, 2 px in from the
+                                       edge: the text narrower by as much */
 #define NV_THUMB        300         /* the art cache's largest size */
 #define NV_TEXT_MAX     (40 * 1024)
 #define NV_LINES_MAX    1024
@@ -123,13 +128,21 @@
 #define NV_FADE         92          /* rows over which the picture fades */
 #define NV_MOVE_SHOW    240         /* the picture, on Move Banner's screen */
 #define NV_MOVE_STEP    4           /* rows of the 300px picture a click */
+/* Blurred: the picture at half the screen's size, doubled as it is drawn,
+ * and below it the same upside down, so the pair repeats without an edge */
+#define NV_BACK_W       (LCD_WIDTH / 2)
+#define NV_BACK_H       (LCD_HEIGHT / 2)
+#define NV_BACK_BYTES   (NV_BACK_W * 2 * NV_BACK_H * FB_DATA_SZ)
+#define NV_BLUR         "blur6+scrim:ffffff+dither"
+#define NV_BLUR_DARKER  "blur6+darker+scrim:ffffff+dither"
 
 /* What each laid-out line is */
 #define NV_HEAD     1       /* part of a heading */
 #define NV_PULL     2       /* part of a pull line: the rule beside it */
 #define NV_DIM      4       /* starts inside dim text */
-#define NV_MINOR    8       /* part of a `##` heading or deeper: underlined,
-                               or bold under Subheadings */
+#define NV_MINOR    8       /* part of a `##` heading or deeper: underlined */
+#define NV_ICON     16      /* a ◉ or ♪ row: its icon drawn apart */
+#define NV_TICON    32      /* ... and the icon a track's ♪ */
 
 struct nv_line
 {
@@ -152,11 +165,12 @@ struct nv_link
     struct notes_target t;
 };
 
-/* A page left, to go back to */
+/* A page left, to go back to: a file page by its address too */
 struct nv_hist
 {
     struct notes_target t;
     int scroll, cur;
+    char file[NV_NAME_MAX];
 };
 
 /* How a page is asked for: by where a link goes, or from outside the screen
@@ -176,6 +190,7 @@ struct nv_req
     const struct notes_album *album;    /* its names and a track's path */
     const char *name;
     int focus;                  /* -1, NV_FOCUS_TRACK, or an entry */
+    const char *file;           /* a file page's address, else NULL */
 };
 
 static struct
@@ -184,13 +199,21 @@ static struct
     struct viewport tvp;        /* the text, inside the margins */
     int font, lh, quote_indent;
     int bold;                   /* the theme's bold font, or -1 */
+    int small;                  /* the theme's small font, or -1 */
     int name_font, name_h;      /* the large name's font, and its height */
     unsigned fg, bg, dim, accent, rule, track;
     unsigned head, quote;       /* headings, and a pull line's rule */
 
     /* the app buffer, carved up */
     char *work;                 /* a page while it is made, then a picture */
-    size_t work_size;
+    size_t work_size, work_full;
+
+    /* Blurred's picture, carved from the end of the work area while the
+     * setting asks for it, and kept for the next page that has none */
+    fb_data *back;
+    bool back_valid;
+    int back_mode;
+    unsigned int back_key;
 
     /* The banner on screen, kept under its page's key: a page opened again
      * (after Move Banner, or a link to itself) does not make it again */
@@ -213,6 +236,7 @@ static struct
 
     /* the page */
     struct notes_target t;      /* how it was reached */
+    char file[NV_NAME_MAX];     /* a file page's address, else "" */
     struct notes_doc doc;       /* what it is about */
     unsigned char *text;
     size_t text_len;
@@ -221,6 +245,8 @@ static struct
     struct nv_link *links;
     int nlinks, cur;            /* the current link, or -1 */
     int text_top, name_y, scroll, max_scroll;
+    int tail;                   /* past the text's end a page turn went,
+                                   while the screen is still past it */
     int focus_line;             /* a track's line to open at, or -1 */
     struct name_index ix;
 
@@ -234,10 +260,15 @@ static struct
 
     struct nv_hist hist[NV_HISTORY];
     int nhist;
+    /* the pages gone back from, the latest last: >>| opens them again, and
+     * opening a link lets them go */
+    struct nv_hist fwd[NV_HISTORY];
+    int nfwd;
 
     /* the page's album's other pages, its own first, and their names */
     struct notes_target pages[NV_PAGES_MAX];
     char page_names[NV_PAGES_MAX][64];
+    char page_files[NV_PAGES_MAX][NV_NAME_MAX];     /* file pages' */
     int npages;
 
     /* an album to play once the screen has let go of the buffer */
@@ -256,7 +287,7 @@ static struct
 #define NV_BUF_BYTES    (NV_FIXED_BYTES + MAX(NV_THUMB_BYTES, NV_BUILD_BYTES))
 /* The 5G's app buffer is 512 KB: past it, the screen would not open. The
  * library's links and the names index take what is left over. */
-_Static_assert(NV_BUF_BYTES <= PLUGIN_BUFFER_SIZE,
+_Static_assert(NV_BUF_BYTES + NV_BACK_BYTES <= PLUGIN_BUFFER_SIZE,
                "the notes screen's buffer is too big for the app buffer");
 
 /* `s`, copied into a box too small for it, cut back to its last whole
@@ -313,10 +344,16 @@ static int nv_luma(unsigned c)
 static bool nv_art_valid;
 static unsigned nv_art_dominant, nv_art_vivid;
 
+static bool nv_blurred(void)
+{
+    return global_settings.liner_notes_background != NOTES_BG_PLAIN;
+}
+
 /* Whether the page's colours come from its picture */
 static bool nv_uses_art(void)
 {
-    return global_settings.liner_notes_colours == NOTES_COLOURS_ART
+    return nv_blurred()
+           || global_settings.liner_notes_colours == NOTES_COLOURS_ART
            || (global_settings.liner_notes_colours == NOTES_COLOURS_CUSTOM
                && (global_settings.liner_notes_text == NOTES_FROM_ART
                    || global_settings.liner_notes_links == NOTES_FROM_ART
@@ -479,19 +516,17 @@ static void nv_colours(void)
         nv.quote = nv_style(global_settings.liner_notes_quote, ac, nv.quote,
                             rgb[5]);
     }
+    if (nv_blurred())
+    {
+        /* white over the picture, which the blur's scrim holds dark enough
+         * for it; the picture's vivid colour held light for the links */
+        nv.fg = nv.head = LCD_WHITE;
+        nv.bg = LCD_BLACK;
+        nv.dim = LCD_RGBPACK(0xcc, 0xcc, 0xcc);
+        nv.accent = nv.quote = nv_readable(nv_vivid(ac), true);
+    }
     nv.rule = color_blend(nv.fg, nv.bg, 218);
     nv.track = color_blend(nv.fg, nv.bg, 210);
-#ifdef HAVE_LCD_SHADOW_GREY
-    /* Flat greys, each one off the page's, or text is dithered into dots */
-    nv.bg = grey_exact(nv.bg);
-    nv.fg = grey_exact_apart(nv.fg, nv.bg);
-    nv.accent = grey_exact_apart(nv.accent, nv.bg);
-    nv.dim = grey_exact_apart(nv.dim, nv.bg);
-    nv.head = grey_exact_apart(nv.head, nv.bg);
-    nv.quote = grey_exact_apart(nv.quote, nv.bg);
-    nv.rule = grey_exact_apart(nv.rule, nv.bg);
-    nv.track = grey_exact_apart(nv.track, nv.bg);
-#endif
     nv.vp.fg_pattern = nv.tvp.fg_pattern = nv.fg;
     nv.vp.bg_pattern = nv.tvp.bg_pattern = nv.bg;
 }
@@ -526,6 +561,13 @@ static int nv_name_font(void)
     return best;
 }
 
+/* The text's width, narrower beside Scroll Bar's handle */
+static void nv_text_width(void)
+{
+    nv.tvp.width = LCD_WIDTH - NV_MARGIN_L - NV_MARGIN_R
+                   - (global_settings.liner_notes_scroll_bar ? NV_BAR_W : 0);
+}
+
 static void nv_setup_screen(void)
 {
     viewportmanager_theme_enable(SCREEN_MAIN, false, &nv.vp);
@@ -533,11 +575,12 @@ static void nv_setup_screen(void)
     nv.vp.font = nv.font;
     nv.tvp = nv.vp;
     nv.tvp.x = NV_MARGIN_L;
-    nv.tvp.width = LCD_WIDTH - NV_MARGIN_L - NV_MARGIN_R;
+    nv_text_width();
     nv.lh = font_get(nv.font)->height;
     nv.bold = font_get_ui_bold();
     if (nv.bold == nv.font)
         nv.bold = -1;
+    nv.small = font_get_ui_small();
     nv.name_font = nv_name_font();
     nv.name_h = font_get(nv.name_font)->height;
     nv_colours();
@@ -719,20 +762,18 @@ static bool nv_banner_album(const char *artist, const char *album,
     return true;
 }
 
-/* The .jpg beside the page `page`, of its name, when it is exactly the
- * banner's size: drawn as it is */
-static bool nv_banner_exact(int page)
+/* A banner the size of the screen's beside the page file `page`, its .jpg,
+ * drawn as it is: the notes wiki's scraper writes them so */
+static bool nv_banner_exact(const char *page)
 {
-    const struct notes_page *pg = notes_page_get(page);
     char path[MAX_PATH];
-    char *dot;
+    const char *dot = page ? strrchr(page, '.') : NULL;
 
-    if (!pg || !notes_page_path(pg, path, sizeof(path))
-        || !(dot = strrchr(path, '.'))
-        || (size_t)(dot - path) + sizeof(".jpg") > sizeof(path))
+    if (!dot || (size_t)(dot - page) + 5 > sizeof(path))
         return false;
-    strcpy(dot, ".jpg");
-    return art_banner_draw(path, nv.banner, nv.work, nv.work_size);
+    snprintf(path, sizeof(path), "%.*s.jpg", (int)(dot - page), page);
+    return art_banner_exact(path, nv.work, nv.work_size)
+           && art_banner_draw(path, nv.banner, nv.work, nv.work_size);
 }
 
 /* The page's banner, kept when it is the page on screen already. The work
@@ -761,6 +802,7 @@ static void nv_banner(void)
     nv.has_banner = false;
     if (d->kind == NOTES_PAGE_ALBUM)
     {
+        static struct notes_pages p;
         struct tagcache_album row;
         char artist[NV_NAME_MAX], album[NV_NAME_MAX];
 
@@ -771,27 +813,20 @@ static void nv_banner(void)
                                     sizeof(album)))
         {
             const char *by = strcmp(artist, UNTAGGED) ? artist : NULL;
-            struct notes_pages p;
 
             /* The album's own page's picture, for its other pages too */
             nv.has_banner =
-                ((notes_find_names(by, NULL, album, NULL, &p) & NOTES_ALBUM)
+                (notes_find_names(by, NULL, album, NULL, &p) & NOTES_ALBUM
                  && nv_banner_exact(p.album))
                 || nv_banner_album(by, album, row.art_hash);
         }
     }
     else if (d->kind == NOTES_PAGE_PERSON && d->title[0])
-        nv.has_banner = nv_banner_exact(d->page)
-                        || nv_banner_person(d->title);
-    else if (d->kind == NOTES_PAGE_OTHER)
     {
         const struct notes_page *pg = notes_page_get(d->page);
-        char path[MAX_PATH];
 
-        nv.has_banner = nv_banner_exact(d->page)
-                        || (pg && art_banner_page(pg->key, pg->by, path,
-                                                  sizeof(path))
-                            && nv_banner_art(path));
+        nv.has_banner = (pg && nv_banner_exact(notes_page_path(pg)))
+                        || nv_banner_person(d->title);
     }
 
     nv.slot.valid = true;
@@ -801,6 +836,94 @@ static void nv_banner(void)
     nv.slot.pic_key = nv.pic_key;
     nv.slot.band_key = nv.band_key;
     nv.slot.band_default = nv.band_default;
+}
+
+/* Blurred's room at the end of the work area, while the setting asks for
+ * it; the picture there is let go when the setting changes */
+static void nv_carve(void)
+{
+    int mode = global_settings.liner_notes_background;
+
+    nv.work_size = nv.work_full;
+    nv.back = NULL;
+    if (nv_blurred())
+    {
+        nv.work_size = ALIGN_DOWN(nv.work_full - NV_BACK_BYTES, 4);
+        nv.back = (fb_data *)(nv.work + nv.work_size);
+    }
+    if (mode != nv.back_mode)
+        nv.back_valid = false;
+    nv.back_mode = mode;
+}
+
+/* Blurred's picture of the page: from the art cache's 128px thumbnail of
+ * its cover or person, the one its colours come from, blurred at half the
+ * screen's size. A page with none keeps the last. The work area is free. */
+static void nv_backdrop(void)
+{
+    static int size = -2;
+    static struct img_filter f;
+    struct tagcache_album row;
+    struct art_cache_header hdr;
+    struct img_levels lv;
+    char path[MAX_PATH];
+    fb_data *col = (fb_data *)nv.work, *px;
+    unsigned int key = 0;
+    int dim, fd, x, y;
+    ssize_t bytes;
+    bool ok;
+
+    if (!nv.back)
+        return;
+    if (nv.doc.kind == NOTES_PAGE_ALBUM && nv.doc.album >= 0
+        && tagcache_album_get(nv.doc.album, &row))
+        key = row.art_hash;
+    else if (nv.doc.kind == NOTES_PAGE_PERSON)
+        key = nv.doc.artist ? nv.doc.artist : art_name_hash(nv.doc.title);
+    if (size == -2)
+        size = art_cache_size_index("coverflow");
+    if (!key || size < 0 || (nv.back_valid && key == nv.back_key))
+        return;
+    dim = art_cache_size_dim(size);
+    bytes = (ssize_t)dim * dim * FB_DATA_SZ;
+    if (dim <= 0 || 2 * bytes > (ssize_t)nv.work_size)
+        return;
+    art_cache_thumb_path(key, size, path, sizeof(path));
+    if ((fd = open(path, O_RDONLY)) < 0)
+        return;
+    ok = read(fd, &hdr, sizeof(hdr)) == (ssize_t)sizeof(hdr)
+         && hdr.magic == ART_CACHE_MAGIC
+         && hdr.version == ART_CACHE_FORMAT_VERSION
+         && hdr.width == dim && hdr.height == dim
+         && read(fd, col, bytes) == bytes;
+    close(fd);
+    if (!ok || !img_filter_compile(nv.back_mode == NOTES_BG_BLURRED_DARKER
+                                   ? NV_BLUR_DARKER : NV_BLUR,
+                                   IMG_CLASSES_ALL, &f))
+        return;
+    px = col;
+    if (hdr.layout == AA_COLUMNS)
+    {
+        px = col + dim * dim;
+        for (x = 0; x < dim; x++)
+            for (y = 0; y < dim; y++)
+                px[y * dim + x] = col[x * dim + y];
+    }
+    img_filter_measure(px, dim, dim, &lv);
+    img_filter_adapt(&f, &lv, 255);
+    img_filter_render(nv.back, NV_BACK_W, NV_BACK_H, px, dim, dim, &f);
+    for (y = 0; y < NV_BACK_H; y++)
+        memcpy(nv.back + (size_t)(2 * NV_BACK_H - 1 - y) * NV_BACK_W,
+               nv.back + (size_t)y * NV_BACK_W, NV_BACK_W * FB_DATA_SZ);
+    nv.back_valid = true;
+    nv.back_key = key;
+}
+
+/* Blurred's picture's row under screen row `y`, as the page has scrolled */
+static const fb_data *nv_back_row(int y)
+{
+    return nv.back + (size_t)(((nv.scroll + y) >> 1) % (2 * NV_BACK_H))
+                     * NV_BACK_W;
 }
 
 /* ---- a page: its Markdown, its lines and its links --------------------- */
@@ -874,6 +997,7 @@ static void nv_layout_init(struct text_layout *tl)
     memset(tl, 0, sizeof(*tl));
     tl->font = nv.font;
     tl->bold = nv.bold;
+    tl->small = nv.small;
     tl->width = nv.tvp.width;
     tl->fg = nv.fg;
     tl->dim = nv.dim;
@@ -895,7 +1019,8 @@ static void nv_layout_init(struct text_layout *tl)
 static int nv_track_row(struct text_layout *tl, unsigned char *s, size_t n)
 {
     size_t j = 0;
-    bool digits = false, bold = false;
+    bool digits = false;
+    int st = 0;
 
     while (j + 3 <= n && s[j] == 0xee && s[j + 1] == 0x80)
         j += 3;
@@ -910,7 +1035,34 @@ static int nv_track_row(struct text_layout *tl, unsigned char *s, size_t n)
     while (j + 3 <= n && s[j] == 0xee && s[j + 1] == 0x80
            && s[j + 2] != TL_NAME_CLOSE)
         j += 3;
-    return tl_text_width(tl, s, j, &bold);
+    return tl_text_width(tl, s, j, &st);
+}
+
+/* A row that starts with an album's ◉ or a track's ♪ and a space, marks
+ * about it, as a scraped page lists someone's other albums and tracks: the
+ * column the titles start at, or -1. `*is_track` says the icon is a
+ * track's; `*lead` is how many bytes of marks come before it, and `*first`
+ * how far in the icon is set when it is drawn with the text (narrower
+ * icons set right, so the title starts at the column) */
+static int nv_icon_row(struct text_layout *tl, unsigned char *s,
+                       size_t n, int *first, bool *is_track, size_t *lead)
+{
+    static const char album[] = "\xe2\x97\x89", track[] = "\xe2\x99\xaa";
+    size_t j = 0;
+    int wa, wt, w;
+
+    while (j + 3 <= n && s[j] == 0xee && s[j + 1] == 0x80)
+        j += 3;
+    if (j + 4 > n || s[j + 3] != ' '
+        || (memcmp(s + j, album, 3) && memcmp(s + j, track, 3)))
+        return -1;
+    wa = tl_literal_width(tl, album);
+    wt = tl_literal_width(tl, track);
+    *is_track = memcmp(s + j, album, 3) != 0;
+    *lead = j;
+    w = *is_track ? wt : wa;
+    *first = MAX(wa, wt) - w;
+    return MAX(wa, wt) + tl_literal_width(tl, " ");
 }
 
 /* The page laid out whole: each line's place in the text and what it is */
@@ -920,7 +1072,7 @@ static void nv_layout(void)
     uint32_t off = 0;
     int y = 0, item = -1;       /* a list item's indent, while it wraps */
     bool heading = false, quote = false, dim = false, bold = false;
-    bool minor = false;
+    bool minor = false, small = false;
 
     nv.cur = -1;
     nv_layout_init(&tl);
@@ -938,6 +1090,7 @@ static void nv_layout(void)
         bool opens = avail >= 3 && !memcmp(s, TL_QUOTE, 3);
         bool pull = quote || opens;
         int indent = pull ? nv.quote_indent : 0, first, bullet = -1;
+        unsigned icon = 0;
 
         if (item >= 0)
             indent += item;
@@ -951,12 +1104,31 @@ static void nv_layout(void)
             if (item < 0 && !head
                 && (item = nv_track_row(&tl, s + skip, avail - skip)) >= 0)
                 first = 0;
+            if (item < 0 && !head)
+            {
+                bool is_track;
+                size_t lead;
+
+                item = nv_icon_row(&tl, s + skip, avail - skip, &first,
+                                   &is_track, &lead);
+                if (item >= 0 && skip == 0 && lead == 0)
+                {
+                    /* The icon is drawn apart, centred in its column, and
+                     * the line starts at the title */
+                    icon = NV_ICON | (is_track ? NV_TICON : 0);
+                    first = item;
+                    s += 4;
+                    avail -= 4;
+                    off += 4;
+                }
+            }
             if (bullet >= 0)
                 bullet += indent;
             indent += first;
         }
         l->ln.bold = bold || (heading && tl.head_bold
                               && (!minor || tl.minor_bold));
+        l->ln.small = small;
         tl_line_break(&tl, s, avail, nv.tvp.width - indent, &l->ln);
         if (l->ln.used == 0)
             break;
@@ -969,7 +1141,8 @@ static void nv_layout(void)
         l->bullet = bullet;
         y += l->ln.height;
         l->flags = (head ? NV_HEAD : 0) | (pull ? NV_PULL : 0)
-                   | (dim ? NV_DIM : 0) | (lesser ? NV_MINOR : 0);
+                   | (dim ? NV_DIM : 0) | (lesser ? NV_MINOR : 0)
+                   | icon;
 
         for (i = 0; i + 3 <= l->ln.used; i++)
             if (s[i] == 0xee && s[i + 1] == 0x80)
@@ -986,6 +1159,9 @@ static void nv_layout(void)
                 else if (s[i + 2] == TL_BOLD_OPEN
                          || s[i + 2] == TL_BOLD_CLOSE)
                     bold = s[i + 2] == TL_BOLD_OPEN;
+                else if (s[i + 2] == TL_SMALL_OPEN
+                         || s[i + 2] == TL_SMALL_CLOSE)
+                    small = s[i + 2] == TL_SMALL_OPEN;
             }
         quote = pull && s[l->ln.used - 1] != '\n';
         if (s[l->ln.used - 1] == '\n')
@@ -1249,16 +1425,15 @@ static void nv_heading_links(void)
     {
         const unsigned char *s = nv.text + nv.lines[i].off;
         uint32_t off = nv.lines[i].off, end;
-        int idx, k, heading_disc;
+        int idx, k;
         struct nv_link *lk;
 
         if (!(nv.lines[i].flags & NV_HEAD) || memcmp(s, TL_HEAD_OPEN, 3))
             continue;
         nv_heading_text(i, text, sizeof(text));
-        heading_disc = nv_disc_heading(text);
-        if (heading_disc)
+        if (nv_disc_heading(text))
         {
-            disc = heading_disc;
+            disc = nv_disc_heading(text);
             continue;
         }
         idx = nv_album_track(&row, nv.doc.album,
@@ -1307,6 +1482,10 @@ static void nv_clamp_scroll(void)
         content += nv.lines[nv.nlines - 1].y
                    + nv.lines[nv.nlines - 1].ln.height;
     nv.max_scroll = MAX(0, content - (LCD_HEIGHT - nv_foot()));
+    if (nv.scroll > nv.max_scroll && nv.tail > 0)
+        nv.max_scroll += nv.tail;
+    else
+        nv.tail = 0;
     nv.scroll = MAX(0, MIN(nv.scroll, nv.max_scroll));
 }
 
@@ -1381,16 +1560,49 @@ static void nv_draw_current(const struct text_layout *tl, int i, int y)
     struct nv_line *l = &nv.lines[i];
     uint32_t start = i == k->line ? k->off : l->off;
     uint32_t end = i == k->last ? k->end : l->off + l->ln.draw;
-    bool bold = l->ln.bold;
-    int x, w;
+    int st = tl_line_style(&l->ln), x, w;
 
     if (end <= start)
         return;
     x = l->ln.indent + tl_text_width(tl, nv.text + l->off, start - l->off,
-                                     &bold);
-    w = tl_text_width(tl, nv.text + start, end - start, &bold);
+                                     &st);
+    w = tl_text_width(tl, nv.text + start, end - start, &st);
     screens[SCREEN_MAIN].set_foreground(nv.accent);
     screens[SCREEN_MAIN].fillrect(x - 2, y, w + 4, l->ln.height);
+}
+
+/* The playing track's entry, or -1: found again only when the track
+ * changes */
+static int nv_playing = -1;
+
+/* Whether line i is a ♪ row whose track is playing: its icon is drawn in
+ * the accent colour, and no note goes beside it */
+static bool nv_ticon_playing(int i)
+{
+    int k;
+
+    if (nv_playing < 0 || !(nv.lines[i].flags & NV_TICON))
+        return false;
+    for (k = 0; k < nv.nlinks; k++)
+        if (nv.links[k].line == i)
+            return nv.links[k].t.to == NOTES_TO_TRACK && !nv.links[k].t.notes
+                   && nv.links[k].t.track == nv_playing;
+    return false;
+}
+
+/* A ◉ or ♪ row's icon, centred in the column before its title */
+static void nv_draw_icon(struct text_layout *tl, const struct nv_line *l,
+                         int y, unsigned colour)
+{
+    static const char album[] = "\xe2\x97\x89", track[] = "\xe2\x99\xaa";
+    int wa = tl_literal_width(tl, album), wt = tl_literal_width(tl, track);
+    int col = MAX(wa, wt) + tl_literal_width(tl, " ");
+    bool is_track = l->flags & NV_TICON;
+    int w = is_track ? wt : wa;
+
+    screens[SCREEN_MAIN].set_foreground(colour);
+    screens[SCREEN_MAIN].putsxy(l->ln.indent - col + (MAX(wa, wt) - w) / 2,
+                                y, is_track ? track : album);
 }
 
 static void nv_draw_lines(void)
@@ -1407,6 +1619,7 @@ static void nv_draw_lines(void)
         struct nv_line *l = &nv.lines[i];
         int y = nv.text_top + l->y - nv.scroll;
         unsigned colour;
+
         bool on = nv.cur >= 0 && i >= nv.links[nv.cur].line
                   && i <= nv.links[nv.cur].last;
 
@@ -1430,6 +1643,8 @@ static void nv_draw_lines(void)
         d->set_foreground(colour);
         if (l->ln.draw > 0)
             tl_draw_line(&tl, nv.text + l->off, &l->ln, y);
+        if (l->flags & NV_ICON)
+            nv_draw_icon(&tl, l, y, nv_ticon_playing(i) ? nv.accent : tl.fg);
         if ((l->flags & NV_HEAD) && l->ln.draw > 0
             && (!tl.head_bold
                 || ((l->flags & NV_MINOR) && !tl.minor_bold)))
@@ -1469,6 +1684,7 @@ static void nv_draw_banner(void)
     for (y = MAX(0, solid); y < rows; y++)
     {
         const fb_data *src = nv.banner + (size_t)(y + back) * NV_BAN_W;
+        const fb_data *under = nv.back_valid ? nv_back_row(y) : NULL;
         uint32_t t = (y - (edge - NV_FADE)) * 32 / NV_FADE;
         uint32_t bgt = bg * t;
 
@@ -1477,6 +1693,9 @@ static void nv_draw_banner(void)
             uint32_t p = ((uint32_t)src[x] | ((uint32_t)src[x] << 16))
                          & 0x07e0f81f;
 
+            if (under)          /* into the picture behind the text */
+                bgt = (((uint32_t)under[x >> 1]
+                        | ((uint32_t)under[x >> 1] << 16)) & 0x07e0f81f) * t;
             p = ((p * (32 - t) + bgt) >> 5) & 0x07e0f81f;
             row[x] = (fb_data)(p | (p >> 16));
         }
@@ -1484,10 +1703,23 @@ static void nv_draw_banner(void)
     }
 }
 
-/* The playing track's entry, or -1: found again only when the playing file
- * changes. nv_playing_changed() is true when it changed. */
-static int nv_playing = -1;
+/* Scroll Bar's handle down the right, in the link colour, between the slim
+ * bar and the progress line: no track behind it */
+static void nv_draw_scroll_bar(void)
+{
+    int top = nv_bar_shown() ? NV_ROW : 0;
+    int track = LCD_HEIGHT - nv_foot() - top - 4;
+    int h = MAX(12, track * track / (track + nv.max_scroll));
+    int y;
 
+    if (!global_settings.liner_notes_scroll_bar || nv.max_scroll <= 0)
+        return;
+    y = top + 2 + (int)((long)(track - h) * nv.scroll / nv.max_scroll);
+    screens[SCREEN_MAIN].set_foreground(nv.accent);
+    screens[SCREEN_MAIN].fillrect(LCD_WIDTH - NV_BAR_W - 2, y, NV_BAR_W, h);
+}
+
+/* True when the playing track changed */
 static bool nv_playing_changed(void)
 {
     static char path[MAX_PATH];
@@ -1525,14 +1757,35 @@ static void nv_draw_playing(void)
         int y = nv.text_top + l->y - nv.scroll + l->ln.ascent
                 - (int)ARRAYLEN(note) + 1;
 
-        if (lk->t.to != NOTES_TO_TRACK || lk->t.track != nv_playing
-            || lk->t.album != nv.doc.album
+        if (lk->t.to != NOTES_TO_TRACK || lk->t.notes
+            || (l->flags & NV_TICON)
+            || lk->t.track != nv_playing || lk->t.album != nv.doc.album
             || y < 0 || y + (int)ARRAYLEN(note) > LCD_HEIGHT - nv_foot())
             continue;
         for (r = 0; r < (int)ARRAYLEN(note); r++)
             for (c = 0; note[r][c]; c++)
                 if (note[r][c] == 'X')
                     d->drawpixel(1 + c, y + r);
+    }
+}
+
+/* Blurred's picture behind the page, each pixel doubled */
+static void nv_draw_backdrop(void)
+{
+    static fb_data row[LCD_WIDTH];
+    const fb_data *src, *last = NULL;
+    int x, y;
+
+    for (y = 0; y < LCD_HEIGHT; y++)
+    {
+        if ((src = nv_back_row(y)) != last)
+        {
+            for (x = 0; x < NV_BACK_W; x++)
+                row[2 * x] = row[2 * x + 1] = src[x];
+            last = src;
+        }
+        screens[SCREEN_MAIN].bitmap_part(row, 0, 0, LCD_WIDTH, 0, y,
+                                         LCD_WIDTH, 1);
     }
 }
 
@@ -1544,7 +1797,10 @@ static void nv_draw(void)
     d->set_foreground(nv.fg);
     d->set_background(nv.bg);
     d->set_drawmode(DRMODE_SOLID);
-    d->clear_viewport();
+    if (nv.back_valid)
+        nv_draw_backdrop();
+    else
+        d->clear_viewport();
     /* Text is drawn over the banner as well as the page, so only its own
      * pixels: no box of background behind it */
     d->set_drawmode(DRMODE_FG);
@@ -1553,6 +1809,7 @@ static void nv_draw(void)
     nv_draw_lines();
     nv_draw_playing();
     nv_draw_title();
+    nv_draw_scroll_bar();
     nv_draw_progress(false);
     d->set_drawmode(DRMODE_SOLID);
     d->update_viewport();
@@ -1673,10 +1930,9 @@ static int nv_wheel_px(void)
     return MAX(1, button_apply_acceleration(get_action_data())) * nv.lh;
 }
 
-/* A click of the wheel: on to the next link on the line if it is on screen,
- * else the text on, else -- at the end of a page, or a page that does not
- * scroll -- the current link on. A name that wraps joins two lines, so in a
- * list of names the next link "on the line" can be lines off screen. */
+/* A click of the wheel: on to the next link on the line, else the text on,
+ * else -- at the end of a page, or a page that does not scroll -- the
+ * current link on */
 static void nv_wheel(int dir)
 {
     int was = nv.scroll, cur = nv.cur;
@@ -1684,7 +1940,7 @@ static void nv_wheel(int dir)
     nv_boost();
     if (dir > 0)
     {
-        if (nv_same_line(cur, cur + 1) && nv_link_shown(cur + 1))
+        if (nv_same_line(cur, cur + 1))
             nv.cur++;
         else if (nv.scroll < nv.max_scroll)
         {
@@ -1701,10 +1957,10 @@ static void nv_wheel(int dir)
     {
         int nat = nv_natural(true);
 
-        /* on along the line, or the reading line comes back up */
-        if (nv_link_shown(cur - 1)
-            && (nv_same_line(cur, cur - 1) || (nat >= 0 && cur > nat)))
+        if (nv_same_line(cur, cur - 1))
             nv.cur--;
+        else if (cur > 0 && nat >= 0 && cur > nat && nv_link_shown(cur - 1))
+            nv.cur--;           /* the reading line comes back up */
         else if (nv.scroll > 0)
         {
             nv.scroll -= nv_wheel_px();
@@ -2039,25 +2295,28 @@ MENUITEM_SETTING(nv_heads_item, &global_settings.liner_notes_heads,
                  nv_custom_callback);
 MENUITEM_SETTING(nv_quote_item, &global_settings.liner_notes_quote,
                  nv_custom_callback);
-#ifndef HAVE_LCD_SHADOW_GREY
+MENUITEM_SETTING(nv_background_item,
+                 &global_settings.liner_notes_background,
+                 nv_setting_callback);
 MENUITEM_SETTING(nv_banners_item, &global_settings.liner_notes_banners,
                  nv_setting_callback);
-#endif
 MENUITEM_SETTING(nv_progress_item, &global_settings.liner_notes_progress,
                  nv_setting_callback);
 MENUITEM_SETTING(nv_subheadings_item,
                  &global_settings.liner_notes_subheadings,
                  nv_setting_callback);
+MENUITEM_SETTING(nv_scroll_bar_item, &global_settings.liner_notes_scroll_bar,
+                 nv_setting_callback);
+MENUITEM_SETTING(nv_page_turns_item, &global_settings.liner_notes_page_turns,
+                 NULL);
 MAKE_MENU(nv_menu, ID2P(LANG_ONPLAY_MENU_TITLE), NULL, Icon_NOICON,
           &nv_page_0, &nv_page_1, &nv_page_2, &nv_page_3, &nv_page_4,
           &nv_page_5, &nv_page_6, &nv_page_7, &nv_play_item, &nv_next_item, &nv_last_item, &nv_go_album_item,
           &nv_go_artist_item, &nv_move_item, &nv_reset_item, &nv_colours_item,
           &nv_text_item, &nv_links_item, &nv_page_item, &nv_dim_item,
-          &nv_heads_item, &nv_quote_item,
-#ifndef HAVE_LCD_SHADOW_GREY
-          &nv_banners_item,
-#endif
-          &nv_progress_item, &nv_subheadings_item);
+          &nv_heads_item, &nv_quote_item, &nv_background_item,
+          &nv_banners_item, &nv_progress_item, &nv_subheadings_item,
+          &nv_scroll_bar_item, &nv_page_turns_item);
 
 /* The settings the page's menu offers, to see whether one changed */
 static uint32_t nv_settings_sum(void)
@@ -2069,7 +2328,9 @@ static uint32_t nv_settings_sum(void)
                    | s->liner_notes_heads << 15 | s->liner_notes_quote << 18
                    | s->liner_notes_banners << 21
                    | s->liner_notes_progress << 22
-                   | s->liner_notes_subheadings << 23;
+                   | s->liner_notes_background << 23
+                   | s->liner_notes_subheadings << 25
+                   | s->liner_notes_scroll_bar << 26;
     unsigned i;
 
     for (i = 0; i < ARRAYLEN(s->liner_notes_rgb); i++)
@@ -2145,9 +2406,10 @@ static bool nv_run_menu(const struct menu_item_ex *menu)
 static bool nv_album_target(const struct notes_album *a, struct notes_target *t,
                             int *focus)
 {
-    struct notes_pages pages;
-    int idx = a->path[0] ? tagcache_find_path(a->path) : -1;
+    static struct notes_pages pages;    /* three paths: not on the stack */
+    int idx = a->path[0] ? tagcache_find_path(a->path) : -1, i, n;
     int album = idx >= 0 ? tagcache_album_of(idx) : -1;
+    const char *path;
 
     memset(t, 0, sizeof(*t));
     t->page = t->album = t->track = -1;
@@ -2164,9 +2426,16 @@ static bool nv_album_target(const struct notes_album *a, struct notes_target *t,
     if (!notes_find_names(a->albumartist, a->artist, a->album, a->path,
                           &pages))
         return false;
-    t->to = NOTES_TO_PAGE;
-    t->page = pages.have & NOTES_ALBUM ? pages.album : pages.bio;
-    return true;
+    path = pages.have & NOTES_ALBUM ? pages.album : pages.bio;
+    for (i = 0, n = notes_page_count(); i < n; i++)
+        if (notes_page_get(i)
+            && !strcmp(notes_page_path(notes_page_get(i)), path))
+        {
+            t->to = NOTES_TO_PAGE;
+            t->page = i;
+            return true;
+        }
+    return false;
 }
 
 /* The page `r` asks for, made whole into the buffer, its target into
@@ -2174,12 +2443,64 @@ static bool nv_album_target(const struct notes_album *a, struct notes_target *t,
  * work area holds a picture after.
  *
  * The library's albums go first in the work area after the page's own
- * buffers, 24 bytes each, then the names index's cache in what is left: on
- * the 5G the two share about 250 KB. Past about 10,000 albums the albums do
- * not fit, and nothing in the library links. */
+ * buffers, 24 bytes each, then the names index in what is left: on the 5G
+ * the two share about 250 KB. A names index that does not fit leaves names
+ * with no page of their own unlinked and {{mentions}} empty; past about
+ * 10,000 albums the albums do not fit either, and nothing in the library
+ * links. */
+/* A scraper's album pages beside the file page the page is, as their
+ * names give them -- "Artist - Album - Credits" -- onto nv.pages */
+static void nv_file_parts(void)
+{
+    static const char *const parts[] = { "Credits", "Tracks", "Tracks 1",
+                                          "Tracks 2", "Tracks 3",
+                                          "Other Appearances" };
+    const struct notes_page *own = notes_page_get(nv.doc.page);
+    char stem[NV_NAME_MAX], title[64], path[MAX_PATH];
+    const char *rel, *dot, *s, *dash = NULL;
+    struct notes_page k;
+    size_t len;
+    unsigned i;
+
+    if (nv.doc.page != NOTES_PAGE_FILE || !own
+        || own->kind != NOTES_PAGE_ALBUM || nv.doc.album < 0)
+        return;
+    rel = notes_page_path(own) + sizeof(NOTES_DIR);
+    if (!(dot = strrchr(rel, '.')))
+        return;
+    for (s = rel; nv.doc.part && (s = strstr(s, " - ")) && s < dot; s++)
+        dash = s;
+    len = (dash ? dash : dot) - rel;
+    if (len + 3 >= sizeof(stem))
+        return;
+    notes_album_title(nv.doc.album, title, sizeof(title));
+    for (i = 0; i < ARRAYLEN(parts) && nv.npages < NV_PAGES_MAX; i++)
+    {
+        struct notes_target *t = &nv.pages[nv.npages];
+
+        snprintf(stem, sizeof(stem), "%.*s - %s", (int)len, rel, parts[i]);
+        if (!strncasecmp(stem, rel, dot - rel) && !stem[dot - rel])
+            continue;                   /* the page itself */
+        if (!notes_file_path(stem, strlen(stem), path)
+            || !notes_file_keys(stem, strlen(stem), &k))
+            continue;
+        memset(t, 0, sizeof(*t));
+        t->to = NOTES_TO_PAGE;
+        t->page = NOTES_PAGE_FILE;
+        t->album = t->track = -1;       /* its front matter names it */
+        t->artist_seek = -1;
+        t->key = k.key;
+        strlcpy(nv.page_files[nv.npages], stem, sizeof(nv.page_files[0]));
+        snprintf(nv.page_names[nv.npages], sizeof(nv.page_names[0]),
+                 "%s - %s", title, parts[i]);
+        nv_utf8_cut(nv.page_names[nv.npages++]);
+    }
+}
+
 /* The page's album's pages for its menu: the album's own, unless this is
- * it, then those whose front matter names the album */
-static void nv_album_pages(struct name_index *ix)
+ * it, then those whose front matter names the album, or in a scraper's
+ * wiki whose names do */
+static void nv_album_pages(const struct name_index *ix)
 {
     int parts[NV_PAGES_MAX], i, n;
 
@@ -2196,6 +2517,7 @@ static void nv_album_pages(struct name_index *ix)
         t->artist_seek = -1;
         notes_album_title(t->album, nv.page_names[nv.npages],
                           sizeof(nv.page_names[0]));
+        nv.page_files[nv.npages][0] = '\0';
         nv_utf8_cut(nv.page_names[nv.npages++]);
     }
     for (i = 0; i < n; i++)
@@ -2213,28 +2535,40 @@ static void nv_album_pages(struct name_index *ix)
         t->key = pg->key;
         notes_page_title(pg, nv.page_names[nv.npages],
                          sizeof(nv.page_names[0]));
+        nv.page_files[nv.npages][0] = '\0';
         nv_utf8_cut(nv.page_names[nv.npages++]);
     }
+    nv_file_parts();
 }
 
 /* Which of the page's album's other pages (nv.pages) has a section for the
  * track titled `key` on disc `disc`: its heading, as a page's own track
- * section is found. Each is read into `buf`, `size` bytes. -1 for none. */
+ * section is found. Each is read whole into `buf`, `size` bytes. -1 for
+ * none. */
 static int nv_track_part(uint32_t key, long disc, char *buf, size_t size)
 {
-    char text[NV_NAME_MAX], path[MAX_PATH];
+    char text[NV_NAME_MAX];
     int i;
 
     for (i = 0; key && i < nv.npages; i++)
     {
         const struct notes_page *pg;
-        const char *s;
+        const char *s, *file = nv.page_files[i];
         int fd, got, on = 0;
+        char path[MAX_PATH];
 
-        if (nv.pages[i].to != NOTES_TO_PAGE
-            || !(pg = notes_page_get(nv.pages[i].page))
-            || !notes_page_path(pg, path, sizeof(path))
-            || (fd = open(path, O_RDONLY)) < 0)
+        if (nv.pages[i].to != NOTES_TO_PAGE)
+            continue;
+        if (nv.pages[i].page == NOTES_PAGE_FILE)
+        {
+            if (!notes_file_path(file, strlen(file), path))
+                continue;
+        }
+        else if ((pg = notes_page_get(nv.pages[i].page)))
+            strlcpy(path, notes_page_path(pg), sizeof(path));
+        else
+            continue;
+        if ((fd = open(path, O_RDONLY)) < 0)
             continue;
         got = read(fd, buf, size - 1);
         close(fd);
@@ -2242,7 +2576,6 @@ static int nv_track_part(uint32_t key, long disc, char *buf, size_t size)
         for (s = buf; s && *s; s = strchr(s, '\n'), s = s ? s + 1 : NULL)
         {
             size_t n = 0;
-            int heading_disc;
 
             if (*s != '#')
                 continue;
@@ -2257,9 +2590,8 @@ static int nv_track_part(uint32_t key, long disc, char *buf, size_t size)
                 n++;
             }
             text[n] = '\0';
-            heading_disc = nv_disc_heading(text);
-            if (heading_disc)
-                on = heading_disc;
+            if (nv_disc_heading(text))
+                on = nv_disc_heading(text);
             else if ((!on || on == disc)
                      && art_name_hash(notes_numbered(text)) == key)
                 return i;
@@ -2329,7 +2661,7 @@ static bool nv_build(const struct nv_req *r)
     else if (need)
         debug_log(DEBUG_LOG_TASKS, "notes: %lu bytes of albums, %lu free",
                   (unsigned long)need, (unsigned long)left);
-    have_ix = name_index_open(w, left, &nv.ix);
+    have_ix = name_index_load(w, left, &nv.ix);
     notes_links_begin(albums, albums ? need : 0, have_ix ? &nv.ix : NULL);
 
     if (r->by == NV_BY_TARGET)
@@ -2337,6 +2669,10 @@ static bool nv_build(const struct nv_req *r)
         t = r->t;
         if (r->focus >= 0)
             focus = r->focus;
+        /* a file page, by its address */
+        if (t.page == NOTES_PAGE_FILE
+            && (!r->file || notes_page_file(r->file, strlen(r->file)) < 0))
+            goto none;
     }
     else if (r->by == NV_BY_ALBUM)
     {
@@ -2363,6 +2699,10 @@ static bool nv_build(const struct nv_req *r)
     if (!len)
         goto none;
     nv.t = t;
+    if (t.page == NOTES_PAGE_FILE && r->file != nv.file)
+        strlcpy(nv.file, r->file, sizeof(nv.file));
+    else if (t.page != NOTES_PAGE_FILE)
+        nv.file[0] = '\0';
     nv.doc = doc;
     nv_utf8_cut(nv.doc.title);
     nv.built_commit = commit;
@@ -2377,8 +2717,7 @@ static bool nv_build(const struct nv_req *r)
     nv_heading_links();
     nv_link_lines();
 
-    /* A track: its section of the notes, else its section on another of
-     * the album's pages, else its row in the track list */
+    /* A track: its section of the notes, else its row in the track list */
     nv.scroll = 0;
     if (focus >= 0)
     {
@@ -2386,7 +2725,7 @@ static bool nv_build(const struct nv_req *r)
         uint32_t key = tagcache_entry_string(focus, tag_title, title,
                                              sizeof(title))
                        ? art_name_hash(title) : 0;
-        int line = -1, disc = 0, heading_disc;
+        int line = -1, disc = 0;
         long track_disc = 0;
 
         if (!tagcache_entry_numeric(focus, tag_discnumber, &track_disc)
@@ -2397,21 +2736,21 @@ static bool nv_build(const struct nv_req *r)
                 && !memcmp(nv.text + nv.lines[i].off, TL_HEAD_OPEN, 3))
             {
                 nv_heading_text(i, text, sizeof(text));
-                heading_disc = nv_disc_heading(text);
-                if (heading_disc)
-                    disc = heading_disc;
+                if (nv_disc_heading(text))
+                    disc = nv_disc_heading(text);
                 else if ((!disc || disc == track_disc)
                          && art_name_hash(notes_numbered(text)) == key)
                     line = i;
             }
+        /* Its section on another of the album's pages, its Tracks: that
+         * page instead, at the section */
         if (line < 0 && r->focus < 0
             && (i = nv_track_part(key, track_disc, file, NV_FILE_MAX)) >= 0)
         {
             struct nv_req sub = { NV_BY_TARGET, nv.pages[i], NULL, NULL,
-                                  focus };
+                                  focus, nv.page_files[i] };
 
             notes_links_end();
-            name_index_close(&nv.ix);
             return nv_build(&sub);
         }
         for (i = 0; line < 0 && i < nv.nlinks; i++)
@@ -2438,14 +2777,14 @@ static bool nv_build(const struct nv_req *r)
             }
     }
     notes_links_end();
-    name_index_close(&nv.ix);
     return true;
 
   none:
     notes_links_end();
-    name_index_close(&nv.ix);
     return false;
 }
+
+static int nv_scroll_for(int i);
 
 /* The page `r` asks for, on screen at the top or at its focus; false when
  * there is none, the page on screen left as it was */
@@ -2454,26 +2793,31 @@ static bool nv_open(const struct nv_req *r)
     int block;
 
     nv.focus_line = -1;
+    nv_carve();
+    nv_text_width();
     if (!nv_build(r))
         return false;
     nv_art_palette();
     nv_colours();
     nv_banner();
+    nv_backdrop();
     block = nv.name_h;
     nv.name_y = nv.has_banner ? NV_BAN_H - 6 - block : 8;
-    nv.text_top = nv.name_y + block + 10;
+    nv.text_top = nv.name_y + block + 4;
     nv.scroll = 0;
     nv_clamp_scroll();
-    if (nv.focus_line >= 0)
+    if (nv.focus_line >= 0 && (nv.lines[nv.focus_line].flags & NV_HEAD))
+        nv.scroll = nv_scroll_for(nv.focus_line);   /* a heading at the top */
+    else if (nv.focus_line >= 0)
         nv_scroll_to(nv.focus_line);
     if (nv.cur < 0)
         nv.cur = nv_natural(false);
     return true;
 }
 
-static bool nv_open_target(const struct notes_target *t)
+static bool nv_open_target(const struct notes_target *t, const char *file)
 {
-    struct nv_req r = { NV_BY_TARGET, *t, NULL, NULL, -1 };
+    struct nv_req r = { NV_BY_TARGET, *t, NULL, NULL, -1, file };
 
     return nv_open(&r);
 }
@@ -2492,9 +2836,20 @@ static bool nv_stale(void)
 static bool nv_refind(void)
 {
     static char name[NV_NAME_MAX];
-    struct nv_req r = { NV_BY_LINK, { 0 }, NULL, name, -1 };
+    struct nv_req r = { NV_BY_LINK, { 0 }, NULL, name, -1, NULL };
 
-    nv.nhist = 0;
+    nv.nhist = nv.nfwd = 0;
+    /* a file page by its address, its album found again */
+    if (nv.file[0])
+    {
+        static char file[NV_NAME_MAX];
+
+        strlcpy(file, nv.file, sizeof(file));
+        r.by = NV_BY_TARGET;
+        r.file = file;
+        return notes_link_at(file, strlen(file), 0, -1, &r.t)
+               && nv_open(&r);
+    }
     strlcpy(name, nv.refind, sizeof(name));
     return name[0] && nv_open(&r);
 }
@@ -2513,27 +2868,76 @@ static int nv_fresh(void)
     return 0;
 }
 
-/* `h` onto the history, its oldest let go when it is full */
-static void nv_push(const struct nv_hist *h)
+/* `h` onto a history of `*n` pages, its oldest let go when it is full */
+static void nv_push_on(struct nv_hist *list, int *n, const struct nv_hist *h)
 {
-    if (nv.nhist == NV_HISTORY)
+    if (*n == NV_HISTORY)
     {
-        memmove(&nv.hist[0], &nv.hist[1],
-                sizeof(nv.hist[0]) * (NV_HISTORY - 1));
-        nv.nhist--;
+        memmove(&list[0], &list[1], sizeof(list[0]) * (NV_HISTORY - 1));
+        (*n)--;
     }
-    nv.hist[nv.nhist++] = *h;
+    list[(*n)++] = *h;
 }
 
-/* Following a link: the page left goes on the history */
-static void nv_follow(const struct notes_target *t)
+/* `h` onto the way back */
+static void nv_push(const struct nv_hist *h)
 {
-    struct nv_hist h = { nv.t, nv.scroll, nv.cur };
+    nv_push_on(nv.hist, &nv.nhist, h);
+}
 
-    if (!nv_open_target(t))
+/* The page left, as the history keeps it */
+static void nv_left(struct nv_hist *h)
+{
+    h->t = nv.t;
+    h->scroll = nv.scroll;
+    h->cur = nv.cur;
+    strlcpy(h->file, nv.file, sizeof(h->file));
+}
+
+/* Following a link, a file page's by its `file`: the page left goes on the
+ * history */
+static void nv_follow(const struct notes_target *t, const char *file)
+{
+    static struct nv_hist h;
+
+    nv_left(&h);
+    if (!nv_open_target(t, file))
         return;
     nv_push(&h);
+    nv.nfwd = 0;
     nv_draw();
+}
+
+/* The address a labelled link `k` holds, into `buf`; "" for none */
+static void nv_link_file(int k, char *buf, size_t size)
+{
+    const unsigned char *s = nv.text + nv.links[k].off;
+    const unsigned char *end = nv.text + nv.links[k].end;
+    size_t n = 0;
+    bool in = false;
+
+    for (; s + 2 < end; s++)
+    {
+        if (s[0] == 0xee && s[1] == 0x80)
+        {
+            if (s[2] == TL_ADDRESS)
+                in = true;
+            else if (in)
+                break;
+            s += 2;
+        }
+        else if (in && n + 1 < size)
+        {
+            if (s[0] == 0xc2 && s[1] == 0xa0)
+            {
+                buf[n++] = ' ';
+                s++;
+            }
+            else
+                buf[n++] = *s;
+        }
+    }
+    buf[n] = '\0';
 }
 
 static int nv_section_line(uint32_t key)
@@ -2557,12 +2961,14 @@ static int nv_section_line(uint32_t key)
  * line */
 static void nv_to_section(uint32_t key)
 {
-    struct nv_hist h = { nv.t, nv.scroll, nv.cur };
+    static struct nv_hist h;
     int i = nv_section_line(key);
 
     if (i < 0)
         return;
+    nv_left(&h);
     nv_push(&h);
+    nv.nfwd = 0;
     nv_scroll_to(i);
     nv.cur = nv_natural(false);
     nv_draw();
@@ -2577,25 +2983,50 @@ static bool nv_same_page(const struct notes_target *a,
 
     return ta == tb && a->page == b->page && a->album == b->album
            && a->artist_seek == b->artist_seek
-           && (ta != NOTES_TO_NAME || a->key == b->key);
+           && ((ta != NOTES_TO_NAME && a->page != NOTES_PAGE_FILE)
+               || a->key == b->key);
 }
 
-/* Back to the page before, where it was left; false when there is none */
+/* Page `h` opened, where it was left */
+static void nv_return(const struct nv_hist *h)
+{
+    if (nv_open_target(&h->t, h->file))
+    {
+        nv.scroll = h->scroll;
+        nv_clamp_scroll();
+        nv.cur = h->cur >= 0 && h->cur < nv.nlinks ? h->cur
+                                                    : nv_natural(false);
+    }
+    nv_draw();
+}
+
+/* Back to the page before, where it was left, the page left going on the
+ * way forward; false when there is none */
 static bool nv_back(void)
 {
-    struct nv_hist h;
+    static struct nv_hist h, here;
 
     if (!nv.nhist)
         return false;
     h = nv.hist[--nv.nhist];
-    if (nv_open_target(&h.t))
-    {
-        nv.scroll = h.scroll;
-        nv_clamp_scroll();
-        nv.cur = h.cur >= 0 && h.cur < nv.nlinks ? h.cur : nv_natural(false);
-    }
-    nv_draw();
+    nv_left(&here);
+    nv_push_on(nv.fwd, &nv.nfwd, &here);
+    nv_return(&h);
     return true;
+}
+
+/* Forward again to the page last gone back from, the page left going on
+ * the way back; nothing when there is none */
+static void nv_forward(void)
+{
+    static struct nv_hist h, here;
+
+    if (!nv.nfwd)
+        return;
+    h = nv.fwd[--nv.nfwd];
+    nv_left(&here);
+    nv_push(&here);
+    nv_return(&h);
 }
 
 /* Whether the album row `album` is the one playing */
@@ -2697,7 +3128,9 @@ static bool nv_claim(void)
     nv.links = (struct nv_link *)p;
     p += NV_LINKS_MAX * sizeof(struct nv_link);
     nv.work = p;
-    nv.work_size = buf + size - p;
+    nv.work_full = nv.work_size = buf + size - p;
+    nv.back_valid = false;
+    nv_carve();
     nv.slot.valid = false;
     nv.nlines = nv.nlinks = 0;
     nv.cur = -1;
@@ -2740,7 +3173,7 @@ static bool nv_reopen(void)
     int scroll = nv.scroll, cur = nv.cur;
 
     nv.slot.valid = false;
-    if (nv_stale() ? !nv_refind() : !nv_open_target(&nv.t))
+    if (nv_stale() ? !nv_refind() : !nv_open_target(&nv.t, nv.file))
         return false;
     nv.scroll = scroll;
     nv_clamp_scroll();
@@ -2770,7 +3203,6 @@ static int nv_play(int album, int track)
     nv.cur = cur;
     if (!nv_reopen())
         return GO_TO_PREVIOUS;
-    nv_playing_changed();
     nv_draw();
     return -1;
 }
@@ -2859,9 +3291,11 @@ static int nv_menu_run(bool page)
             break;
         case NV_DO_PAGE:
         {
+            static char file[NV_NAME_MAX];
             struct notes_target to = nv.pages[nv_do_page];
 
-            nv_follow(&to);
+            strlcpy(file, nv.page_files[nv_do_page], sizeof(file));
+            nv_follow(&to, file);
             break;
         }
         case NV_DO_BANNER:
@@ -2881,6 +3315,185 @@ static int nv_menu_run(bool page)
     return -1;
 }
 
+static bool nv_to_top(void);
+
+/* To Now Playing with the music going: resumed, or an album page's album
+ * played when nothing is */
+static int nv_to_wps(void)
+{
+    int st = audio_status();
+
+    if (st & AUDIO_STATUS_PAUSE)
+        wps_do_playpause(false);
+    else if (!(st & AUDIO_STATUS_PLAY) && nv.doc.kind == NOTES_PAGE_ALBUM
+             && nv.doc.album >= 0)
+        nv.play_album = nv.doc.album;
+    return GO_TO_WPS;
+}
+
+/* Line `i` the first of a `##` heading (or deeper; the Markdown reader marks
+ * no finer), a stop for Play Button's Headings */
+static bool nv_section(int i)
+{
+    return (nv.lines[i].flags & NV_MINOR)
+           && !memcmp(nv.text + nv.lines[i].off, TL_HEAD_OPEN, 3);
+}
+
+/* The scroll that puts line `i` at the top, under the slim bar when the
+ * bar shows at that scroll (once the title has gone up past it) */
+static int nv_scroll_unclamped(int i)
+{
+    int s = nv.text_top + nv.lines[i].y;
+
+    if (nv.name_y - (s - NV_ROW) + nv.name_h <= NV_ROW - 4)
+        s -= NV_ROW;
+    return MAX(0, s);
+}
+
+static int nv_scroll_for(int i)
+{
+    return MIN(nv_scroll_unclamped(i), nv.max_scroll);
+}
+
+/* The first row the text shows at scroll `s`: under the slim bar once the
+ * title has gone up past it */
+static int nv_top_at(int s)
+{
+    return nv.name_y - s + nv.name_h <= NV_ROW - 4 ? NV_ROW : 0;
+}
+
+/* Line `i`'s bottom on the screen at scroll `s` */
+static int nv_bottom_at(int i, int s)
+{
+    return nv.text_top + nv.lines[i].y + nv.lines[i].ln.height - s;
+}
+
+/* A screen of text on, or back for `dir` < 0, as an e-reader turns a page:
+ * on, the line the screen cut off, or the first below it, comes to the
+ * top; back, as far up as keeps the line that was at the top just below
+ * the screen. The first link shown whole is made current. */
+static void nv_turn(int dir)
+{
+    int foot = LCD_HEIGHT - nv_foot(), was = nv.scroll, i, k;
+
+    if (dir > 0)
+    {
+        if (nv.scroll >= nv.max_scroll)
+            return;
+        for (i = 0; i < nv.nlines && nv_bottom_at(i, nv.scroll) <= foot; i++)
+            ;
+        nv.scroll = i < nv.nlines ? nv_scroll_unclamped(i) : nv.max_scroll;
+        /* the last screen starts with a whole line too, blank below the
+         * text's end, as an e-reader's last page */
+        if (nv.scroll > nv.max_scroll)
+            nv.tail = nv.scroll - (nv.max_scroll - nv.tail);
+        /* a line taller than the screen: on by a screen instead */
+        if (nv.scroll <= was)
+            nv.scroll = MIN(was + foot - nv_top_at(was), nv.max_scroll);
+    }
+    else
+    {
+        if (nv.scroll <= 0)
+            return;
+        /* the first line shown whole: the new screen ends above it */
+        for (i = 0; i < nv.nlines
+                    && nv.text_top + nv.lines[i].y - nv.scroll
+                       < nv_top_at(nv.scroll); i++)
+            ;
+        if (i == 0 || nv_bottom_at(i - 1, 0) <= foot)
+            nv.scroll = 0;
+        else
+        {
+            /* the highest line that still keeps line i - 1 on the screen */
+            for (k = i - 1; k > 0
+                 && nv_bottom_at(i - 1, nv_scroll_for(k - 1)) <= foot; k--)
+                ;
+            nv.scroll = nv_scroll_for(k);
+            if (nv.scroll >= was)
+                nv.scroll = MAX(0, was - (foot - nv_top_at(was)));
+        }
+    }
+    nv_clamp_scroll();
+    if (nv.scroll == was)
+        return;
+    nv.cur = -1;
+    for (k = 0; k < nv.nlinks && nv.cur < 0; k++)
+        if (nv_link_shown(k))
+            nv.cur = k;
+    nv_draw();
+}
+
+/* Section heading `i` made the place: at the top, and current, if it is a
+ * track's, so Select plays it */
+static void nv_land(int i)
+{
+    int k;
+
+    nv.scroll = nv_scroll_for(i);
+    nv.cur = -1;
+    for (k = 0; k < nv.nlinks && nv.cur < 0; k++)
+        if (nv.links[k].head && nv.links[k].line == i)
+            nv.cur = k;
+    if (nv.cur < 0)
+        nv.cur = nv_natural(false);
+    nv_draw();
+}
+
+/* The line of the current link when it is a track's heading, else -1 */
+static int nv_cur_heading(void)
+{
+    return nv.cur >= 0 && nv.links[nv.cur].head ? nv.links[nv.cur].line : -1;
+}
+
+/* Play under Headings: the next section heading after the current one when
+ * a track's heading is current, else the next below the top of the screen.
+ * Nothing at the last. */
+static bool nv_next_heading(void)
+{
+    int at = nv_cur_heading(), i;
+
+    for (i = 0; i < nv.nlines; i++)
+        if (nv_section(i) && (at >= 0 ? i > at
+                                      : nv_scroll_for(i) > nv.scroll))
+        {
+            nv_land(i);
+            return true;
+        }
+    return false;
+}
+
+/* Menu under Headings: the section heading before, then the top of the
+ * page; false there, to leave */
+static bool nv_prev_heading(void)
+{
+    int at = nv_cur_heading(), best = -1, i;
+
+    for (i = 0; i < nv.nlines; i++)
+        if (nv_section(i) && (at >= 0 ? i < at
+                                      : nv_scroll_for(i) < nv.scroll))
+            best = i;
+    if (best >= 0)
+    {
+        nv_land(best);
+        return true;
+    }
+    return nv_to_top();
+}
+
+/* The page back at its top, its first link current; false when it is
+ * there already */
+static bool nv_to_top(void)
+{
+    int was = nv.scroll, cur = nv.cur;
+
+    nv.scroll = 0;
+    nv.cur = nv_link_shown(0) ? 0 : -1;
+    if (was == 0 && cur == nv.cur)
+        return false;
+    nv_draw();
+    return true;
+}
+
 /* Select or Right: the current link followed. A track of this page's own
  * album has nowhere else to go, so it plays the album from that track. A
  * GO_TO_* code when the screen is to be left, else -1. */
@@ -2895,9 +3508,14 @@ static int nv_select(void)
         nv_to_section(t->key);
         return -1;
     }
-    if (t->to == NOTES_TO_TRACK && t->album == nv.doc.album)
+    if (t->to == NOTES_TO_TRACK && t->album == nv.doc.album && !t->notes)
         return nv_play(t->album, t->track);
-    nv_follow(t);
+    {
+        static char file[NV_NAME_MAX];
+
+        nv_link_file(nv.cur, file, sizeof(file));
+        nv_follow(t, file);
+    }
     return -1;
 }
 
@@ -2923,6 +3541,7 @@ static int nv_run(const struct nv_req *r)
 {
     int ret = GO_TO_PREVIOUS;
     bool shown = false;
+    bool held = false;          /* Left or Right held, and acted on */
 
     if (!nv_claim())
         return GO_TO_PREVIOUS;
@@ -2930,7 +3549,7 @@ static int nv_run(const struct nv_req *r)
      * kept while its numbers hold: the library and the pages as they were
      * when that page was made */
     if (nv_stale())
-        nv.nhist = 0;
+        nv.nhist = nv.nfwd = 0;
     nv.play_album = nv.play_track = -1;
     push_current_activity(ACTIVITY_TEXTVIEWER);
     nv_setup_screen();
@@ -2948,14 +3567,17 @@ static int nv_run(const struct nv_req *r)
     }
     shown = true;
     nv_playing_changed();
-    /* Coming back to the page left, it is not a page to go back to */
+    /* Coming back to the page left, it is not a page to go back to, and
+     * the way forward from it holds; any other page starts a new one */
     if (nv.nhist && nv_same_page(&nv.hist[nv.nhist - 1].t, &nv.t))
         nv.nhist--;
+    else
+        nv.nfwd = 0;
     nv_draw();
 
     while (1)
     {
-        int action, go, fresh = 1;
+        int action, go, turns, fresh = 1;
 
         keyclick_set_callback(nv_keyclick, NULL);
         action = get_action(CONTEXT_WPS, nv_dirty ? TIMEOUT_NOBLOCK : NV_POLL);
@@ -2966,6 +3588,8 @@ static int nv_run(const struct nv_req *r)
             case ACTION_WPS_SKIPNEXT:
             case ACTION_WPS_CONTEXT:
             case ACTION_WPS_SKIPPREV:
+            case ACTION_WPS_SEEKFWD:
+            case ACTION_WPS_SEEKBACK:
             case ACTION_WPS_PLAY:
             case ACTION_WPS_QUICKSCREEN:
                 if ((fresh = nv_fresh()) < 0)
@@ -2975,15 +3599,54 @@ static int nv_run(const struct nv_req *r)
         if (!fresh)
             continue;
 
+        /* Left and Right, pressed or held, as Page Turns makes them: the
+         * hold acts once, at its first repeat, and the rest of it waits for
+         * the release */
+        if (action == ACTION_WPS_SEEKFWD || action == ACTION_WPS_SEEKBACK)
+        {
+            if (held)
+                continue;
+            held = true;
+        }
+        else if (action == ACTION_WPS_STOPSEEK)
+            held = false;
+        turns = global_settings.liner_notes_page_turns;
+        if ((action == ACTION_WPS_SKIPNEXT || action == ACTION_WPS_SKIPPREV)
+            == (turns == NOTES_TURNS_PRESS) && turns != NOTES_TURNS_OFF)
+        {
+            if (action == ACTION_WPS_SKIPNEXT
+                || action == ACTION_WPS_SEEKFWD)
+            {
+                nv_turn(1);
+                continue;
+            }
+            if (action == ACTION_WPS_SKIPPREV
+                || action == ACTION_WPS_SEEKBACK)
+            {
+                nv_turn(-1);
+                continue;
+            }
+        }
+        if (turns == NOTES_TURNS_PRESS)
+        {
+            if (action == ACTION_WPS_SEEKFWD)
+                action = ACTION_WPS_SKIPNEXT;
+            else if (action == ACTION_WPS_SEEKBACK)
+                action = ACTION_WPS_SKIPPREV;
+        }
+
         switch (action)
         {
             case ACTION_WPS_BROWSE:             /* Select */
-            case ACTION_WPS_SKIPNEXT:           /* Right */
                 if ((go = nv_select()) >= 0)
                 {
                     ret = go;
                     goto done;
                 }
+                break;
+
+            case ACTION_WPS_SKIPNEXT:           /* Right: forward */
+                nv_forward();
                 break;
 
             case ACTION_WPS_CONTEXT:            /* Select held */
@@ -3000,9 +3663,42 @@ static int nv_run(const struct nv_req *r)
                 break;
 
             case ACTION_WPS_MENU:
+                /* Under Play Button's Now Playing, the page's top first,
+                 * its first link current: on an album's pages, the strip.
+                 * Under Headings, the heading before, then the top. */
+                if (global_settings.liner_notes_play_button == NOTES_PLAY_WPS
+                    && nv_to_top())
+                    break;
+                if (global_settings.liner_notes_play_button
+                    == NOTES_PLAY_HEADINGS && nv_prev_heading())
+                    break;
                 goto done;
 
+            case ACTION_WPS_STOP:               /* Play held */
+                if (global_settings.liner_notes_play_button == NOTES_PLAY_WPS
+                    || global_settings.liner_notes_hold_play
+                       == NOTES_HOLD_PAUSE)
+                    wps_do_playpause(false);
+                else if (global_settings.liner_notes_hold_play
+                         == NOTES_HOLD_WPS)
+                {
+                    ret = nv_to_wps();
+                    goto done;
+                }
+                break;
+
             case ACTION_WPS_PLAY:
+                if (global_settings.liner_notes_play_button == NOTES_PLAY_WPS)
+                {
+                    ret = nv_to_wps();
+                    goto done;
+                }
+                if (global_settings.liner_notes_play_button
+                    == NOTES_PLAY_HEADINGS)
+                {
+                    nv_next_heading();
+                    break;
+                }
                 if (nv.doc.kind == NOTES_PAGE_ALBUM && nv.doc.album >= 0
                     && !nv_playing_album(nv.doc.album))
                 {
@@ -3069,8 +3765,9 @@ static int nv_run(const struct nv_req *r)
   done:
     if (shown)
     {
-        struct nv_hist h = { nv.t, nv.scroll, nv.cur };
+        static struct nv_hist h;
 
+        nv_left(&h);
         nv_push(&h);
     }
     viewportmanager_theme_undo(SCREEN_MAIN, false);
@@ -3083,7 +3780,8 @@ int notes_viewer(void)
 {
     static struct notes_album a;
     struct mp3entry *id3 = audio_current_track();
-    struct nv_req r = { NV_BY_ALBUM, { 0 }, &a, NULL, NV_FOCUS_TRACK };
+    struct nv_req r = { NV_BY_ALBUM, { 0 }, &a, NULL, NV_FOCUS_TRACK,
+                        NULL };
 
     if (!id3 || !id3->path[0])
         return GO_TO_PREVIOUS;
@@ -3100,14 +3798,14 @@ int notes_viewer(void)
 
 int notes_album(const struct notes_album *a)
 {
-    struct nv_req r = { NV_BY_ALBUM, { 0 }, a, NULL, -1 };
+    struct nv_req r = { NV_BY_ALBUM, { 0 }, a, NULL, -1, NULL };
 
     return nv_run(&r);
 }
 
 int notes_person(const char *name)
 {
-    struct nv_req r = { NV_BY_NAME, { 0 }, NULL, name, -1 };
+    struct nv_req r = { NV_BY_NAME, { 0 }, NULL, name, -1, NULL };
 
     return name && name[0] ? nv_run(&r) : GO_TO_PREVIOUS;
 }

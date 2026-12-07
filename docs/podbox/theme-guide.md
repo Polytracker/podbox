@@ -156,9 +156,11 @@ pixels. Unset, the page takes the tallest font your skins load that sets text,
 which can be the wrong one; name it if your skins load a large display or
 numeral font.
 
-`font small` is the font for the artist under an album's name in Album Covers.
-Unset, it is your regular `font`; name it on a small
-screen, where two lines of the regular font crowd the covers.
+`font small` is the font for the artist under an album's name in Album Covers,
+and for the small text of a Liner Notes page, the lines its writer marks
+`<small>`: sources, track numbers and the like. Unset, it is your regular
+`font`; name it on a small screen, where two lines of the regular font crowd
+the covers.
 
 ---
 

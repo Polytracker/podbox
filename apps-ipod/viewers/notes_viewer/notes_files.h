@@ -14,6 +14,8 @@
 #include "file.h"           /* MAX_PATH */
 
 #define NOTES_DIR "/Notes"
+/* In /Notes, says a scraper wrote the wiki: notes_scraped() */
+#define NOTES_MARKER ".notes-wiki"
 
 /* A page of the index. Its keys are art_name.h's: */
 #define NOTES_PAGE_PERSON 1     /* /Notes/People, or bio.* beside the music */
@@ -29,49 +31,52 @@ struct notes_page
                            its qualifier, 0 when it has none */
     uint32_t by;        /* an album's artist; another page's folder */
     uint64_t dir;       /* beside the music, path_key() of its folder */
-    uint32_t path;      /* where it is among the saved paths */
-    uint32_t hash;      /* name_index_path_hash() of the path */
-    uint32_t stamp;     /* the file's size and time, as one number */
+    uint32_t path;
+    uint32_t size, mtime;
     uint8_t  kind;
     uint8_t  rank;      /* 2 for .md, 1 for .txt */
     uint16_t pad;
 };
 
-/* The pages, 0 to notes_page_count() - 1, in the order the walk found
- * them: none while the setting is off or no walk has written the index.
- * notes_page_get() is NULL for an index out of range, and for every page
- * while a completed walk's index replaces the last one. A page number or
- * pointer held across a yield is good only while notes_pages_generation()
- * is unchanged. */
+/* The pages, 0 to notes_page_count() - 1: none while the setting is off or
+ * no walk has written the index. notes_page_get() is NULL for an index out
+ * of range, and for every page while a completed walk's index replaces the
+ * last one: a caller holding an index across a yield checks it. */
 int notes_page_count(void);
 const struct notes_page *notes_page_get(int i);
-/* The page's path into `buf`, read from the saved index; false, and `buf`
- * empty, when it cannot be read */
-bool notes_page_path(const struct notes_page *pg, char *buf, size_t size);
+const char *notes_page_path(const struct notes_page *pg);
+/* A scraper's wiki (NOTES_MARKER in /Notes, as the last boot or walk
+ * found it): /Notes is not walked, and its pages are reached by their
+ * files. */
+bool notes_scraped(void);
+/* `name` as a page's file names it: each of \ / : * ? " < > | made _, and
+ * trailing dots and spaces left off, as the scraper writes it */
+void notes_file_name(char *buf, size_t size, const char *name);
+/* The file page: the page at `len` bytes of `rel`, its place under /Notes
+ * (`People/Steve Gadd`), read as notes_page_get(NOTES_PAGE_FILE) until the
+ * next call. NOTES_PAGE_FILE, or -1 when there is no such file. One file
+ * page at a time; it is no index's, so no walk renumbers it. */
+#define NOTES_PAGE_FILE 0x7ffffff0
+int notes_page_file(const char *rel, size_t len);
+/* The keys the page file at `len` bytes of `rel` would have, into `pg`;
+ * false when there is no such file. In a scraper's wiki the file is taken
+ * to be there, as its links name only pages it wrote: a lookup of a name in
+ * a folder of thousands is a read of every name before it. */
+bool notes_file_keys(const char *rel, size_t len, struct notes_page *pg);
+/* Its path, MAX_PATH bytes, into `path`; false when there is no file */
+bool notes_file_path(const char *rel, size_t len, char *path);
+/* The first page whose key is `key` or after it, the pages being sorted by
+ * key: notes_page_count() when there is none */
+int notes_page_first(uint32_t key);
+/* The page at `len` bytes of `rel`, its location under /Notes with or
+ * without its extension (`People/Steve Gadd`), as a labelled link names it;
+ * -1 for none. Capitals do not matter, as on the player's disk. */
+int notes_page_at(const char *rel, size_t len);
 /* Whether `a` is to be read over `b`, a page of the same name (or NULL):
  * one in /Notes over one beside the music, then .md over .txt */
 bool notes_page_better(const struct notes_page *a, const struct notes_page *b);
-/* Whether page `page` replaces `best` (-1 for none) as the page to read:
- * better, or as good and first */
-bool notes_page_wins(int page, int best);
-
-/* The pages whose key, alt or part is `value`, one a call: `*at` is -1 at
- * first, and -1 is returned when there are no more. They come in page
- * order, so taking each that notes_page_wins() chooses the page a look at
- * every page would. 0 finds nothing. */
-#define NOTES_BY_KEY  0
-#define NOTES_BY_ALT  1
-#define NOTES_BY_PART 2
-int notes_pages_by(int field, uint32_t value, int *at);
-/* The same for the pages beside the music in the folder path_key() `dir` */
-int notes_pages_in(uint64_t dir, int *at);
-/* The page at `len` bytes of `rel`, its place under /Notes with or without
- * its extension (`People/Steve Gadd`), as a labelled link names it; -1 for
- * none. Capitals do not matter, as on the player's disk. The UI thread's
- * only. */
-int notes_page_at(const char *rel, size_t len);
 /* The name a page's file gives it: its file name without the extension, or
- * beside the music its folder's name. The UI thread's only. */
+ * beside the music its folder's name */
 void notes_page_name(const struct notes_page *pg, char *name, size_t size);
 /* `len` bytes of `name` without a trailing " (qualifier)" */
 size_t notes_bare_len(const char *name, size_t len);
@@ -95,14 +100,15 @@ unsigned int notes_pages_generation(void);
 struct notes_pages
 {
     int have;                   /* NOTES_BIO and NOTES_ALBUM */
-    int bio, album;             /* their pages, -1 for none */
+    char bio[MAX_PATH];         /* the bio's file */
+    char person[MAX_PATH];      /* who it is about, as its file is named */
+    char album[MAX_PATH];       /* the notes' file */
 };
 
 /* The bio of the album artist (or artist) and the notes of the album, into
  * `p`; their mask. In /Notes by name, else beside the music: notes.md in
  * the folder of `track`, a path of one of the album's tracks or NULL, and
- * bio.md in the folder above it when that is named for the artist. Reads
- * no file. */
+ * bio.md in the folder above it when that is named for the artist. */
 int notes_find_names(const char *albumartist, const char *artist,
                      const char *album, const char *track,
                      struct notes_pages *p);

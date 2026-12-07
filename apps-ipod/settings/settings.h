@@ -451,8 +451,9 @@ int font_get_ui_bold(void);
 /* The theme's heading font ('font heading'), loaded and owned as the bold
  * one is; -1 when the theme names none or it failed to load */
 int font_get_ui_heading(void);
-/* The theme's small font ('font small') for a second line under a name,
- * loaded and owned as the bold one is; the regular UI font when unset */
+/* The theme's small font ('font small'): a second line under a name on Album
+ * Covers, and the lesser lines of a Liner Notes page; loaded and owned as the
+ * bold one is; the regular UI font when unset */
 int font_get_ui_small(void);
 void settings_display(void);
 
@@ -739,11 +740,16 @@ struct user_settings
     int liner_notes_rgb[6];         /* each one's Chosen Colour, native, in
                                        that order: text, links, page, dim,
                                        heads, quote */
+    int liner_notes_background;     /* NOTES_BG_*, notes_viewer.h */
     bool liner_notes_banners;       /* the picture at the top of a page */
     bool liner_notes_progress;      /* the line along the foot */
     int liner_notes_subheadings;    /* NOTES_SUB_*, notes_viewer.h */
+    bool liner_notes_scroll_bar;    /* a handle down the right */
     int liner_notes_open_at;        /* NOTES_OPEN_* */
     int liner_notes_when_playing;   /* NOTES_PLAYING_* */
+    int liner_notes_play_button;    /* NOTES_PLAY_* */
+    int liner_notes_hold_play;      /* NOTES_HOLD_* */
+    int liner_notes_page_turns;     /* NOTES_TURNS_* */
     /* Which of the rows above a Music list are shown: [All Tracks],
      * [Random] and [Shuffle Albums] */
     bool show_all_tracks_row;
@@ -1024,7 +1030,8 @@ struct user_settings
     unsigned char bold_font_file[MAX_FILENAME+1];
     /* The theme's font for page titles; "-" means none */
     unsigned char heading_font_file[MAX_FILENAME+1];
-    /* The theme's font for a second line under a name; "-" means none */
+    /* The theme's font for a second line under a name and for small text on
+     * Liner Notes pages; "-" means none */
     unsigned char small_font_file[MAX_FILENAME+1];
     int glyphs_to_cache; /* default font allocation size in glyphs */
     /* Core text viewer (viewers/text_viewer). */

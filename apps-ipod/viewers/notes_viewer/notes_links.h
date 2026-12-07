@@ -31,6 +31,8 @@ struct notes_target
                                    album artist (notes_artist_seek()), or -1 */
     int track;                  /* NOTES_TO_TRACK's idx_id, else -1 */
     uint32_t key;               /* the name's key */
+    bool notes;                 /* a track's notes icon: following it opens
+                                   the track's section, not its music */
 };
 
 /* The library's albums as links match them, worked out into `buf` once
@@ -41,7 +43,7 @@ struct name_index;
 size_t notes_links_need(void);
 /* `ix` is the names index, which a name two or more pages give is found in,
  * or NULL */
-bool notes_links_begin(void *buf, size_t size, struct name_index *ix);
+bool notes_links_begin(void *buf, size_t size, const struct name_index *ix);
 void notes_links_end(void);
 
 /* Called through a walk of the library's rows while a page is made, on the
@@ -56,9 +58,11 @@ bool notes_link_find(const char *name, size_t len, uint32_t artist,
                      int album, struct notes_target *t);
 
 /* Where a labelled link's address goes: `len` bytes of `addr`, a page's
- * place under /Notes (`People/Steve Gadd`) or a page's name. A place with
- * no page goes where its last part would as a name, so a page the notes no
- * longer have still reaches the library. False for plain text. */
+ * location under /Notes (`People/Steve Gadd`) or a page's name. A location
+ * the index does not have but a file does is NOTES_PAGE_FILE, which the
+ * screen makes the file page by the address (notes_page_file()). A location
+ * with no page goes where its last part would as a name, so a page the
+ * notes no longer have still reaches the library. False for plain text. */
 bool notes_link_at(const char *addr, size_t len, uint32_t artist, int album,
                    struct notes_target *t);
 
@@ -70,10 +74,6 @@ int notes_album_named(const char *name, size_t len, uint32_t artist);
 /* The library album a written album page is about: by its folder beside
  * the music, else by its artist and title. -1 for none. */
 int notes_page_album(int page);
-/* The keys of the library album `album` that notes_page_album() matches a
- * page in /Notes by: its artist and title, and its title, each as written
- * and through Trim Titles. False when the albums are not worked out. */
-bool notes_album_keys(int album, uint32_t keys[4]);
 
 /* The library album artist whose name key is `key`, `alt` or `part` (0 for
  * none): their seek, or under Split Album Artists the handle that brings

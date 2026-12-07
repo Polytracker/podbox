@@ -23,11 +23,6 @@ at all and no menu offers them.
 A page's name is its file's name. `.txt` works too, read as Markdown; where
 both exist, `.md` is used.
 
-[`fetch_pb notes`](../../tools/fetch/notes_fetch.md), a tool you run on a computer
-with the iPod connected, writes pages for your albums and artists from Wikipedia and
-MusicBrainz, and with `--tracks` a page about each album's tracks. It leaves the pages you
-wrote alone.
-
 The iPod's own software reads its Notes from `/Notes` too, so your player
 may have the folder already, perhaps with old notes in it. Those show as
 pages of their own.
@@ -40,10 +35,6 @@ page, and a link you add or take out, is picked up after you next connect
 the player to a computer, or straight away with `Settings > Library >
 Maintenance > Rebuild File Index`.
 
-The player reads up to 65,535 pages, and each takes about 50 bytes of
-memory from the music buffer, so 25,000 pages take about 1.2 MB. Past the
-limit the rest are left out, and the background task log says so.
-
 ### Beside the music
 
 You can keep pages with the music instead, as you might a `cover.jpg`:
@@ -55,7 +46,8 @@ You can keep pages with the music instead, as you might a `cover.jpg`:
 
 They are named by their folders, exactly as though they were in `/Notes`,
 so links reach them the same way. Where `/Notes` has a page of the same
-name, that one is used.
+name, that one is used. With a wiki a program wrote (below), this is the
+place for pages of your own.
 
 ## Links
 
@@ -108,8 +100,8 @@ whatever its name looks like, so of two people called John Smith,
 the place inside `<>` -- `(<People/Steve Gadd>)` -- and other Markdown
 readers open it too; `%20` for a space works as well. A place with no page
 goes where its last part would as a `[Name]`, so a page you have taken out
-still reaches the library. A web address, `(https://...)`, is not a link on
-the player: its words show as plain text.
+still reaches the library. An address of the web, `(https://...)`, is not a
+link on the player: its words show as plain text.
 
 A track has no page of its own: its link opens its album's page at its
 section of the notes, or at its row in the track list. Notes with sections
@@ -167,7 +159,7 @@ And each its own:
 | Piece | Properties |
 |---|---|
 | `{{albums}}` | `artist=Name`; `genre=Jazz`; `year=1970-1979`; `guest=true` adds the albums they only feature on (once Featured Artists has read your library); `sort=year` (the order it starts in), `name`, `plays` (most played first), `played` (last played first) or `added` (newest first); `group=decade` or `genre` for a heading over each; `show=year,tracks,length,plays` |
-| `{{tracks}}` | `album=Name`, with `artist=Name` for whose album it is; or `artist=Name` alone for all their tracks, or `composer=Name` for every track whose composer tag names them (names in the tag parted by `,` `;` `/` `&` or `and`); `number=1,2,4` for only those tracks; `disc=2`; `group=disc` for a heading over each disc; `sort=plays`, `played` or `title`; `numbers=false`, or `numbers=true` for a list on one line or in bullets, which have none; `show=length,plays,artist` |
+| `{{tracks}}` | `album=Name`, with `artist=Name` for whose album it is; or `artist=Name` alone for all their tracks, or `composer=Name` for every track whose composer tag names them (names in the tag parted by `,` `;` `/` `&` or `and`); `number=1,2,4` for only those tracks; `notes=2,5` for a ¶ after those tracks that opens their section on the album's other pages, where Select on the track itself plays it; `disc=2`; `group=disc` for a heading over each disc; `sort=plays`, `played` or `title`; `numbers=false`, or `numbers=true` for a list on one line or in bullets, which have none; `show=length,plays,artist` |
 | `{{mentions}}` | `name=Name`; `filter=artists`, `albums`, `people` or `other`, for the kind of page that does the naming; `headings=true` to show the section of the page each is named in; `group=kind` for a heading over albums, people and other pages |
 | `{{pages}}` | `folder=People`, `Albums` or the name of any other folder of `/Notes` |
 
@@ -178,8 +170,7 @@ is on, among the words of a credit: `Bass on
 {{tracks|album=Aja|artist=Steely Dan|number=1,2,5|style=commas}}`.
 
 These become the album's details wherever you put them, so `[{{artist}}]`
-is a link to the artist -- with **Split Album Artists** on, a link to each
-of an album's artists, `Madonna & Charli XCX`:
+is a link to the artist:
 
 `{{artist}}`, `{{album}}`, `{{year}}`, `{{genre}}`, `{{composer}}`,
 `{{grouping}}`, `{{comment}}`, `{{tracks.count}}`, `{{discs}}`, `{{length}}`,
@@ -235,12 +226,9 @@ added at the end when it has no list of its own.
 
 While music plays, hold `Select` on the Now Playing screen and choose
 `Liner Notes`: the playing album's page, opened at the playing track's
-section of the notes; else at that section on another of the album's
-pages, its Tracks, say; else at its row in the track list. A link to a
-track opens the same way. `Open At` set to `Top of Album Page` opens the
-album's page at its top instead. Another of the album's
-pages, opened while the album plays, opens at the playing track's heading.
-To open it with one press, choose `Liner
+section of the notes; else at that section on another of the album's pages
+(see below), its Tracks, say; else at its row in the track list. A link
+to a track opens the same way. To open it with one press, choose `Liner
 Notes` for one of the Now Playing buttons: `Settings > Playback Settings >
 Now Playing Screen`, then `Select Action`, `Select + Play Action` or `Long
 Press Play Action`.
@@ -265,12 +253,20 @@ becomes current, so you can hear where the links are.
 | Button | Does |
 |---|---|
 | Wheel | Scrolls. Two links on one line take a click each before the text moves on; at the end of a page, and on a page too short to scroll, the clicks move the current link on instead |
-| `Select`, `>>\|` | Opens the current link. A track of the page's own album plays the album from that track, and so does a heading on the album's pages that names one of its tracks |
+| `Select` | Opens the current link. A track of the page's own album plays the album from that track |
 | `Select` held | The current link's menu |
 | `\|<<` | Back to the page before, where you left it. On the first page, leaves the screen. Leaving and coming back keeps the way back: the page you left is the page before |
+| `>>\|` | Forward again to a page you went back from, where you left it, a page a press. Opening a link with `Select` starts a new way forward, so there is nothing to go forward to, and the button does nothing |
 | `Play` | On an album's page, plays the album when it isn't the one playing; elsewhere, pauses and plays |
 | `Menu` | Leaves the screen |
 | `Menu` held | The page's menu |
+
+`Page Turns`, in `Settings > Library > Music > Liner Notes and
+Biographies`, turns `|<<` and `>>|` into page turns, a screenful of text at
+a time with no line cut in half at the top or repeated from the last
+screen. `Hold Left-Right` turns a page when either is held, and leaves the
+press as above; `Press Left-Right` turns a page on a press, and going back
+and forward moves to holding them.
 
 A link's menu, for an album or a track, has `Play`, `Play Next` and `Play
 Last`; an album's has `Go to Album` too, which opens it in `Music`, and an
@@ -305,32 +301,29 @@ say, or grey text with amber links. Dimmed text, headings and pull lines
 are `Auto` until you set them, made from the text and link colours.
 
 `Progress Line` off leaves out the line along the foot of the page that
-shows how far the playing track has got. A small note in the left margin
-marks the playing track, beside its row and its heading.
+shows how far the playing track has got.
 
-`Subheadings` sets `##` headings bold, at the size of the text, instead of
-underlined. `When Playing` set to `Stay on Page` starts the music and
-leaves you where you were on the page, instead of going to Now Playing.
+`Background` sets what lies behind the text. `Plain` is the page's colour,
+as above. `Blurred` is the page's own cover or picture, blurred, with white
+text over it and links in the picture's colour; it moves with the page, and
+a page with no picture keeps the last page's. `Blurred Darker` takes a
+light picture further down. Under either, `Colours` has no effect.
 
 ## The picture at the top
 
 `Settings > Library > Music > Liner Notes and Biographies > Banners` off
 leaves the picture out: every page starts with its name.
 
-A page in `/Notes` shows its own picture -- `Steely Dan.jpg` beside `Steely
-Dan.md`, `Electric Lady.jpg` beside `Studios/Electric Lady.md` -- if you give
-it one, scaled and cropped to the banner, which is 320 by 132. A wide picture
-suits it best. A page deeper down takes its picture from its folder at the
-top of `/Notes`: `Studios/Abbey Road.jpg` for `Studios/London/Abbey Road.md`,
-and `People/Steely Dan.jpg` for `People/Bands/Steely Dan.md`. Without one, an artist's page uses the artist's picture from
-the player's artwork, and an album's its cover. Other pages without one have
-no picture: their name is set at the top.
+A page in `/Notes/People` or `/Notes/Albums` shows its own picture -- `Steely
+Dan.jpg` beside `Steely Dan.md` -- if you give it one, scaled and cropped to
+the banner, which is 320 by 132. A wide picture suits it best. Without one,
+an artist's page uses the artist's picture from the player's artwork, and an
+album's its cover. Other pages have no picture: their name is set at the top.
 
-A new picture is made ready in the background, so it shows the second time
-you open the page, or after you next connect to a computer. A `.jpg` of
-exactly 320 by 132, named as its page is and beside it, shows the first
-time, and has no limit on how many there can be; an album's other pages
-show the album page's. Of other pictures, 256 are kept.
+A JPEG of exactly 320 by 132 is shown as it is, the first time the page
+opens. A picture of any other size is made ready in the background, so it
+shows the second time you open the page, or after you next connect to a
+computer; the player keeps up to 256 of those.
 
 The part of the artist's picture or the cover that shows can be moved: hold
 `Menu`, choose `Move Banner`, turn the wheel, and press `Select` to keep it
@@ -346,6 +339,7 @@ picture of your own is shown as it is, and can't be moved.
 | `## 2. Aja` | In album notes, a heading named for a track starts that track's section |
 | `*text*` | Dimmer text, for dates, credits and asides |
 | `**text**` | Bold, when the theme has a bold font; ordinary text when it has none |
+| `<small>text</small>` | Smaller, when the theme has a small font (Scrim's is 14 pixels): for sources, dates and other lesser lines. It ends at the line's end |
 | `> A line` | A pull line, set apart with a line of the accent colour down its side |
 | `[Steve Gadd]` | A link |
 | `- item` | A bullet, the item's lines indented beside it. `*` and `+` work too; two spaces in front put it a level in |
@@ -451,6 +445,30 @@ page's menu (hold `Menu`), up to eight of them. A new page is listed after
 you next connect to a computer, or after `Rebuild File Index`. `album:`
 also takes the title alone, `album: Aja`, which is the oldest album of that
 name in your library.
+
+## A wiki a program wrote
+
+A program that writes the whole wiki -- a page for every artist and album,
+their credits and the people on them -- can leave an empty file called
+`.notes-wiki` in `/Notes`. The player then doesn't list `/Notes` after you
+connect it, and keeps no list of its pages in memory, however many there
+are: each page is opened from its file.
+
+**Pages you write yourself go beside the music** (see *Beside the music*
+above) once the file is there. A page you add to `/Notes` is not listed,
+so a `[Name]` link and `{{mentions}}` never find it: only a link
+that names its place reaches it.
+
+- Every link has to name its page's place, `[Steve Gadd](People/Steve
+  Gadd)`. A `[Name]` alone finds only pages beside the music.
+- An album's or an artist's page is the file its names give:
+  `/Notes/Albums/Artist - Album.md`, `/Notes/People/Artist.md`, with each
+  of `\ / : * ? " < > |` in a name written `_`, and no dot or space at its
+  end. An album's other pages are `Artist - Album - Credits`, `- Tracks`
+  (or `- Tracks 1` to `3`) and `- Other Appearances`.
+- `{{mentions}}` lists nothing: write the pages that name a page out.
+
+Take the file away, and connect the player, to go back to the list.
 
 ## Markdown files in the text viewer
 

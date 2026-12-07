@@ -24,3 +24,7 @@
   [podbox-themes](https://github.com/anthonyfletcher/podbox-themes/releases/latest)
   with the other extra themes.
 - The carousel's angled covers have smoothed edges now (**Smooth Edges**, default 2 px, 0 is Off, in the carousel's Appearance settings), and **Background** has a new choice, **Blurred Art**: the playing album's cover blurred behind the covers.
+- In **Liner Notes and Biographies**, Right goes forward again to a page you
+  went back from, as a browser's Forward does; it no longer opens the
+  selected link. Select opens links as before. **Page Turns**, off at first,
+  makes Left and Right turn a screen of text at a time.
