@@ -40,9 +40,11 @@
  * those gone back from. Page Turns makes Left and Right, held or pressed,
  * turn a screen of text, and the other press back and forward. Play plays an album page's album
  * when it is not the one playing, and is pause and play anywhere else. Menu
- * leaves; Menu held offers the same for the page itself, Move Banner, and
- * the colour and banner settings, below the other pages of an album's: its
- * own and those whose front matter names it (notes_album_parts()).
+ * leaves; Menu held offers the same for the page itself, Move Banner,
+ * Brightness, and the colour and banner settings, below the other pages of
+ * an album's: its own and those whose front matter names it
+ * (notes_album_parts()). A finger resting on the wheel keeps the backlight
+ * on, as a press does, until the hold switch goes on.
  *
  * Parts, in order:
  *   - the buffer, colours and the screen
@@ -63,6 +65,9 @@
 #include "config.h"
 #include "system.h"
 #include "kernel.h"
+#include "button.h"                     /* button_hold */
+#include "backlight.h"
+#include "powermgmt.h"                  /* reset_poweroff_timer */
 #include "file.h"
 #include "lcd.h"
 #include "font.h"
@@ -80,6 +85,7 @@
 #include "widgets/splash.h"
 #include "widgets/menu.h"
 #include "widgets/color_picker.h"       /* Chosen Colour */
+#include "screens/settings/exported_settings.h"    /* brightness_item */
 #include "input/action.h"
 #include "audio/sound_feedback.h"   /* the wheel's click */
 #include "system/activity.h"
@@ -2340,7 +2346,8 @@ MENUITEM_SETTING(nv_page_turns_item, &global_settings.liner_notes_page_turns,
 MAKE_MENU(nv_menu, ID2P(LANG_ONPLAY_MENU_TITLE), NULL, Icon_NOICON,
           &nv_page_0, &nv_page_1, &nv_page_2, &nv_page_3, &nv_page_4,
           &nv_page_5, &nv_page_6, &nv_page_7, &nv_play_item, &nv_next_item, &nv_last_item, &nv_go_album_item,
-          &nv_go_artist_item, &nv_move_item, &nv_reset_item, &nv_colours_item,
+          &nv_go_artist_item, &nv_move_item, &nv_reset_item, &brightness_item,
+          &nv_colours_item,
           &nv_text_item, &nv_links_item, &nv_page_item, &nv_dim_item,
           &nv_heads_item, &nv_quote_item,
 #ifndef HAVE_LCD_SHADOW_GREY
@@ -3571,6 +3578,26 @@ static int nv_play_on_leaving(int ret)
     return ret;
 }
 
+/* The click wheel driver's: true from a touch until the finger lifts. It
+ * may report nothing while a finger rests still, so the poll keeps the light
+ * on in its place. The hold switch stops the wheel with the flag as it was,
+ * so the hold disarms it until the next button or scroll. */
+extern bool wheel_is_touched;
+static bool nv_touch_armed;
+
+static void nv_keep_lit(int action)
+{
+    if (button_hold())
+        nv_touch_armed = false;
+    else if (action != ACTION_NONE)
+        nv_touch_armed = true;
+    else if (nv_touch_armed && wheel_is_touched)
+    {
+        backlight_on();
+        reset_poweroff_timer();
+    }
+}
+
 static int nv_run(const struct nv_req *r)
 {
     int ret = GO_TO_PREVIOUS;
@@ -3608,6 +3635,7 @@ static int nv_run(const struct nv_req *r)
     else
         nv.nfwd = 0;
     nv_draw();
+    nv_touch_armed = true;      /* the screen was opened with a press */
 
     while (1)
     {
@@ -3615,6 +3643,7 @@ static int nv_run(const struct nv_req *r)
 
         keyclick_set_callback(nv_keyclick, NULL);
         action = get_action(CONTEXT_WPS, nv_dirty ? TIMEOUT_NOBLOCK : NV_POLL);
+        nv_keep_lit(action);
 
         switch (action)
         {

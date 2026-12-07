@@ -274,10 +274,14 @@ artist in your library has `Go to Artist`. A link to anything else has no
 menu, and holding `Select` on it does nothing.
 
 The page's menu has the same rows for the album or artist the page is
-about, `Move Banner` (below), and the `Colours` and `Banners` settings,
-which change the page as soon as you leave the menu. On an album's page,
+about, `Move Banner` (below), `Brightness`, and the `Colours` and
+`Banners` settings, which change the page as soon as you leave the menu. On an album's page,
 the album's other pages (below) come first, each opening that page; `|<<`
 comes back.
+
+While a finger rests on the wheel, the screen stays lit and the iPod
+stays on, so you can read without scrolling. With the hold switch on, it
+goes dark as usual.
 
 The page doesn't change with the music: it stays where you are until you
 leave, and the next time you open it from Now Playing it is the album then
