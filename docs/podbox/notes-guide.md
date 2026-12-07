@@ -281,7 +281,7 @@ comes back.
 
 While a finger rests on the wheel, the screen stays lit and the iPod
 stays on, so you can read without scrolling. With the hold switch on, it
-goes dark as usual.
+goes dark as usual; switch hold off and a resting finger keeps it lit again.
 
 The page doesn't change with the music: it stays where you are until you
 leave, and the next time you open it from Now Playing it is the album then
