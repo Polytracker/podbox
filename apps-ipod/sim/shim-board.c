@@ -213,4 +213,8 @@ void iap_enable(bool enable)
     (void)enable;
 }
 
+/* The click wheel driver's touch flag. Keys stand in for the wheel here,
+ * and false is a wheel no one is touching. */
+bool wheel_is_touched;
+
 #endif /* SIMULATOR */
