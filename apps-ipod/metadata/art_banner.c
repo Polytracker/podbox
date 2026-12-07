@@ -167,6 +167,11 @@ static bool banner_exact(const char *path, void *buf, size_t size)
            && bm.width == ART_BANNER_W && bm.height == ART_BANNER_H;
 }
 
+bool art_banner_exact(const char *path, void *buf, size_t size)
+{
+    return banner_exact(path, buf, size);
+}
+
 bool art_banner_draw(const char *path, void *px, void *buf, size_t size)
 {
     struct bitmap bm;

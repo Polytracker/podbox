@@ -18,6 +18,63 @@ enum
     NOTES_COLOURS_CUSTOM,       /* text, links and page each chosen */
 };
 
+/* liner_notes_background: what lies behind a page's text */
+enum
+{
+    NOTES_BG_PLAIN = 0,         /* the page's colour */
+    NOTES_BG_BLURRED,           /* its picture, blurred, under white text */
+    NOTES_BG_BLURRED_DARKER,    /* the same, a light picture taken down */
+};
+
+/* liner_notes_open_at: where Liner Notes from Now Playing opens */
+enum
+{
+    NOTES_OPEN_TRACK = 0,       /* the playing track's section or row */
+    NOTES_OPEN_ALBUM,           /* the top of the album's page */
+};
+
+/* liner_notes_subheadings: how a `##` heading or deeper is set */
+enum
+{
+    NOTES_SUB_UNDERLINED = 0,
+    NOTES_SUB_BOLD,             /* bold at the body's size, no rule */
+};
+
+/* liner_notes_when_playing: where playing from a page goes */
+enum
+{
+    NOTES_PLAYING_WPS = 0,      /* to Now Playing */
+    NOTES_PLAYING_STAY,         /* back to the page, where it was */
+};
+
+/* liner_notes_play_button: what Play does on a page */
+enum
+{
+    NOTES_PLAY_PAUSE = 0,       /* pauses and resumes; on an album page whose
+                                   album is not playing, plays it */
+    NOTES_PLAY_WPS,             /* goes to Now Playing; held, pauses; and
+                                   Menu goes to the page's top first */
+    NOTES_PLAY_HEADINGS,        /* the next `##` heading, and Menu the one
+                                   before; held, as liner_notes_hold_play */
+};
+
+/* liner_notes_hold_play: what holding Play does, but under NOTES_PLAY_WPS */
+enum
+{
+    NOTES_HOLD_NOTHING = 0,
+    NOTES_HOLD_PAUSE,
+    NOTES_HOLD_WPS,             /* to Now Playing */
+};
+
+/* liner_notes_page_turns: whether Left and Right turn a screen of text, and
+ * on which press; the other press goes back and forward */
+enum
+{
+    NOTES_TURNS_OFF = 0,
+    NOTES_TURNS_HOLD,           /* held */
+    NOTES_TURNS_PRESS,          /* pressed; held, back and forward */
+};
+
 /* Under Custom, where the text, the links or the page take their colour */
 enum
 {
@@ -33,27 +90,6 @@ enum
 /* Custom's dim text, headings and pull lines: NOTES_STYLE_AUTO, as the text
  * and links make them, or a NOTES_FROM_* one more than its own value */
 #define NOTES_STYLE_AUTO 0
-
-/* liner_notes_subheadings: how a `##` heading or deeper is set */
-enum
-{
-    NOTES_SUB_UNDERLINED = 0,
-    NOTES_SUB_BOLD,             /* bold at the body's size, no rule */
-};
-
-/* liner_notes_open_at: where Liner Notes from Now Playing opens */
-enum
-{
-    NOTES_OPEN_TRACK = 0,       /* the playing track's section or row */
-    NOTES_OPEN_ALBUM,           /* the top of the album's page */
-};
-
-/* liner_notes_when_playing: where playing from a page goes */
-enum
-{
-    NOTES_PLAYING_WPS = 0,      /* to Now Playing */
-    NOTES_PLAYING_STAY,         /* back to the page, where it was */
-};
 
 /* The option callbacks of Custom's rows: choosing Chosen Colour opens the
  * colour picker on that row's colour */

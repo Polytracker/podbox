@@ -51,10 +51,10 @@
 #include "lang.h"
 #include "string-extra.h"
 #include "system/strutil.h"         /* BOM_UTF_8 */
-#include "settings/settings.h"
 #include "database/tagcache.h"
 #include "database/db_featured.h"   /* guest=true */
 #include "database/db_names.h"
+#include "database/path_key.h"       /* path_key_strip */
 #include "metadata/art_name.h"
 #include "metadata/tag_trim.h"
 #include "metadata/name_index.h"
@@ -66,51 +66,65 @@
 #define NS_VALUE_MAX 192
 #define NS_TEMPLATES ROCKBOX_DIR "/notes"
 #define NS_DOT       " \xc2\xb7 "   /* the separator values are left out with */
+#define NS_NOTES_ICON "\xc2\xb6"    /* a track's notes icon: the pilcrow */
 
 /* ---- what a page is about ---------------------------------------------- */
 
 static char ns_buf[NS_VALUE_MAX], ns_trim[NS_VALUE_MAX];
 
 /* The written page of `kind` about the library's album `album`, or about the
- * album artist whose key is `key` */
-static int ns_written(int kind, int album, uint32_t key)
+ * album artist whose key is `key` and name `name`: in a scraper's wiki the
+ * file page their names give, else the index's */
+static int ns_written(int kind, int album, uint32_t key, const char *name)
 {
+    static struct notes_pages files;
+    const struct notes_page *best = NULL;
     struct tagcache_album row;
-    uint32_t keys[4];
-    int i, p, at, found = -1;
+    int i, found = -1, n = notes_page_count();
 
-    if (kind == NOTES_PAGE_PERSON)
-    {
-        static const int fields[] = { NOTES_BY_KEY, NOTES_BY_ALT,
-                                      NOTES_BY_PART };
-
-        for (p = 0; p < (int)ARRAYLEN(fields); p++)
-            for (at = -1; (i = notes_pages_by(fields[p], key, &at)) >= 0; )
-                if (notes_page_get(i)->kind == kind
-                    && notes_page_wins(i, found))
-                    found = i;
-        return found;
-    }
-    if (!tagcache_album_get(album, &row))
+    if (kind == NOTES_PAGE_ALBUM ? !tagcache_album_get(album, &row) : !key)
         return -1;
-    /* a page beside the music is its album's folder's */
-    for (at = -1; (i = notes_pages_in(tagcache_album_dir_key(&row),
-                                      &at)) >= 0; )
-        if (notes_page_get(i)->kind == kind && notes_page_wins(i, found))
-            found = i;
-    if (!notes_album_keys(album, keys))
-        return found;
-    for (p = 0; p < 4; p++)
-        for (at = -1; (i = notes_pages_by(p < 2 ? NOTES_BY_KEY
-                                                : NOTES_BY_PART,
-                                          keys[p], &at)) >= 0; )
-        {
-            const struct notes_page *pg = notes_page_get(i);
+    if (notes_scraped())
+    {
+        static char by[NS_VALUE_MAX], title[NS_VALUE_MAX];
+        const char *path = NULL;
 
-            if (pg->kind == kind && !pg->dir && notes_page_wins(i, found)
-                && notes_page_album(i) == album)
-                found = i;
+        if (kind == NOTES_PAGE_PERSON && name && name[0]
+            && notes_find_names(name, NULL, NULL, NULL, &files) & NOTES_BIO)
+            path = files.bio;
+        else if (kind == NOTES_PAGE_ALBUM
+                 && tagcache_seek_string(tag_album, row.album_seek, title,
+                                         sizeof(title))
+                 && strcmp(title, UNTAGGED))
+        {
+            if (!tagcache_seek_string(tag_albumartist, row.artist_seek, by,
+                                      sizeof(by))
+                || !strcmp(by, UNTAGGED))
+                by[0] = '\0';
+            if (notes_find_names(by, NULL, title, NULL, &files)
+                & NOTES_ALBUM)
+                path = files.album;
         }
+        if (path && notes_page_file(path + sizeof(NOTES_DIR),
+                                    strlen(path + sizeof(NOTES_DIR))) >= 0)
+            return NOTES_PAGE_FILE;
+    }
+    for (i = 0; i < n; i++)
+    {
+        const struct notes_page *pg = notes_page_get(i);
+
+        if (!pg || pg->kind != kind || !notes_page_better(pg, best))
+            continue;
+        /* a page beside the music is its album's folder's */
+        if (kind == NOTES_PAGE_ALBUM
+            ? (pg->dir ? pg->dir == tagcache_album_dir_key(&row)
+                       : notes_page_album(i) == album)
+            : (pg->key == key || pg->alt == key || pg->part == key))
+        {
+            best = pg;
+            found = i;
+        }
+    }
     return found;
 }
 
@@ -127,7 +141,7 @@ void notes_page_title(const struct notes_page *pg, char *buf, size_t size)
 }
 
 static void ns_doc(const struct notes_target *t, struct notes_doc *d,
-                   struct name_index *ix)
+                   const struct name_index *ix)
 {
     const struct notes_page *pg;
     struct tagcache_album row;
@@ -163,7 +177,7 @@ static void ns_doc(const struct notes_target *t, struct notes_doc *d,
         d->artist = row.artist_art_hash;
         d->artist_seek = row.artist_seek;
         if (d->page < 0)
-            d->page = ns_written(NOTES_PAGE_ALBUM, d->album, 0);
+            d->page = ns_written(NOTES_PAGE_ALBUM, d->album, 0, NULL);
     }
     pg = notes_page_get(d->page);
     if (d->kind == NOTES_PAGE_PERSON)
@@ -178,7 +192,9 @@ static void ns_doc(const struct notes_target *t, struct notes_doc *d,
                 d->artist = art_name_hash(ns_buf);
             if (!pg)
                 pg = notes_page_get(d->page = ns_written(NOTES_PAGE_PERSON,
-                                                         -1, d->artist));
+                                                         -1, d->artist,
+                                                         d->artist ? ns_buf
+                                                                   : NULL));
         }
         if (!d->artist && pg)
             d->artist = pg->key;
@@ -194,7 +210,8 @@ static void ns_doc(const struct notes_target *t, struct notes_doc *d,
         tagcache_seek_string(tag_albumartist, d->artist_seek, d->title,
                              sizeof(d->title));
     else if (ix)
-        name_index_name(ix, d->key, d->title, sizeof(d->title));
+        strlcpy(d->title, name_index_name(ix, d->key) ?: "",
+                sizeof(d->title));
 }
 
 /* ---- values and lists -------------------------------------------------- */
@@ -458,36 +475,6 @@ static int ns_album_of(const struct ns_piece *pc, const struct notes_doc *d)
 
 static void ns_track_label(char *buf, size_t size, int idx);
 
-/* Whether the value being made sits in a link's brackets, `[{{artist}}]` */
-static bool ns_bracketed;
-
-/* An album artist, written as tagged in `buf`, one name each when it is a
- * joint one under Split Album Artists: "A & B" as the screens show it, or in
- * a link's brackets "A] & [B", so the line links each of them. From the
- * string alone, which the names table need not have been built for. */
-static void ns_joint_artist(char *buf, size_t size)
-{
-    static char raw[NS_VALUE_MAX * 2];
-    static struct db_featured_names names;
-    size_t len = 0;
-    int i;
-
-    strlcpy(raw, buf, sizeof(raw));
-    if (!ns_bracketed)
-    {
-        if (db_names_display(raw, buf, size) != buf)
-            strlcpy(buf, raw, size);
-        return;
-    }
-    if (!global_settings.split_album_artists
-        || db_names_split(raw, &names) < 2)
-        return;
-    for (i = 0; i < names.count && len < size; i++)
-        len += snprintf(buf + len, size - len, "%s%.*s",
-                        !i ? "" : i == names.count - 1 ? "] & [" : "], [",
-                        names.len[i], names.name[i]);
-}
-
 /* The value piece `pc` of the page into `buf` */
 static bool ns_value(const struct notes_doc *d, const struct ns_piece *pc,
                      char *buf, size_t size)
@@ -512,10 +499,7 @@ static bool ns_value(const struct notes_doc *d, const struct ns_piece *pc,
             && tagcache_seek_string(tag_albumartist, d->artist_seek, buf,
                                     size)
             && strcmp(buf, UNTAGGED))
-        {
-            ns_joint_artist(buf, size);
             return true;
-        }
         buf[0] = '\0';
         if (!pg || pg->kind != NOTES_PAGE_ALBUM || pg->dir)
             return false;
@@ -1216,6 +1200,25 @@ static bool ns_number_wanted(const struct ns_piece *pc, long tn)
     return false;
 }
 
+/* Whether {{tracks}}'s `notes=2,5,7` names track number `tn`: a track with
+ * a write-up on one of its album's pages, which gets a notes icon */
+static bool ns_has_notes(const struct ns_piece *pc, long tn)
+{
+    size_t len;
+    const char *v = ns_get(pc, "notes", &len), *end;
+
+    for (end = v ? v + len : v; v && v < end; v++)
+    {
+        while (v < end && (*v == ' ' || *v == ','))
+            v++;
+        if (v < end && atoi(v) == tn && tn > 0)
+            return true;
+        while (v < end && *v != ',')
+            v++;
+    }
+    return false;
+}
+
 /* {{tracks}}: an album's tracks, an artist's, or a composer's; for
  * `played`, {{played}}, those played, the last played first */
 static int ns_tracks(const struct ns_piece *pc, const struct notes_doc *d,
@@ -1354,6 +1357,12 @@ static int ns_tracks(const struct ns_piece *pc, const struct notes_doc *d,
             ns_puts(o, ns_buf);
         }
         ns_puts(o, label);
+        if (ns_has_notes(pc, num_of[at]))
+        {
+            snprintf(ns_buf, sizeof(ns_buf), " [" NS_NOTES_ICON " (notes %d)]",
+                     idx);
+            ns_puts(o, ns_buf);
+        }
         if (ns_show(pc, "length", false)
             && tagcache_entry_numeric(idx, tag_length, &secs) && secs > 0)
         {
@@ -1384,18 +1393,17 @@ static bool ns_library_artist(const struct notes_page *pg)
 }
 
 /* A page as a link back to it: by its whole name, a person's and an
- * album's kind said; false, and nothing written, when it cannot be read */
-static bool ns_page_link(struct ns_out *o, int page)
+ * album's kind said */
+static void ns_page_link(struct ns_out *o, int page)
 {
     const struct notes_page *pg = notes_page_get(page);
-    unsigned int generation = notes_pages_generation();
-    static char path[MAX_PATH];
+    const char *path;
     size_t len;
 
     if (!pg)
-        return false;
-    if (pg->kind == NOTES_PAGE_ALBUM && pg->dir
-        && notes_page_path(pg, path, sizeof(path)))
+        return;
+    path = notes_page_path(pg);
+    if (pg->kind == NOTES_PAGE_ALBUM && pg->dir)
     {
         /* Beside the music: "Artist - Album", as its folders give it */
         const char *leaf = strrchr(path, '/'), *album = leaf, *artist;
@@ -1414,14 +1422,10 @@ static bool ns_page_link(struct ns_out *o, int page)
     }
     else
         notes_page_name(pg, ns_buf, sizeof(ns_buf));
-    /* The read yields, and an index replaced meanwhile has moved `pg` */
-    if (!ns_buf[0] || notes_pages_generation() != generation)
-        return false;
     len = strlen(ns_buf);
     ns_label(o, ns_buf, pg->kind == NOTES_PAGE_PERSON
                         && notes_bare_len(ns_buf, len) == len
                         ? " (person)" : NULL);
-    return true;
 }
 
 /* Whether page `pg` passes the mentions' `filter` */
@@ -1438,86 +1442,71 @@ static bool ns_kind_ok(const struct ns_piece *pc, const struct notes_page *pg)
            || (ns_has(pc, "filter", "other") && pg->kind == NOTES_PAGE_OTHER);
 }
 
-/* The page the names index's file `f` is, or -1: the page of its path's
- * hash nearest the number it had, the lower of two as near, since pages
- * only shift as others are added or removed */
-static int ns_index_page(const struct name_file *f)
+/* The page the names index's file `file` is, or -1: by its number in the
+ * page index while that is still the same file, else by its path's hash */
+static int ns_index_page(const struct name_index *ix, int file)
 {
-    const struct notes_page *pg;
-    int d, pages = notes_page_count(), p = MIN((int)f->page, pages - 1);
+    const struct name_file *f = &ix->files[file];
+    const struct notes_page *pg = notes_page_get(f->page);
+    int p, pages = notes_page_count();
 
-    for (d = 0; p - d >= 0 || p + d < pages; d++)
-    {
-        if ((pg = notes_page_get(p - d)) && pg->hash == f->hash)
-            return p - d;
-        if (d && (pg = notes_page_get(p + d)) && pg->hash == f->hash)
-            return p + d;
-    }
+    if (pg && name_index_path_hash(notes_page_path(pg)) == f->hash)
+        return f->page;
+    for (p = 0; p < pages; p++)
+        if ((pg = notes_page_get(p))
+            && name_index_path_hash(notes_page_path(pg)) == f->hash)
+            return p;
     return -1;
 }
 
 /* {{mentions}}: the pages that name any of the keys, the page itself left
  * out, each once */
-static int ns_mentions(const struct ns_piece *pc, struct name_index *ix,
+static int ns_mentions(const struct ns_piece *pc, const struct name_index *ix,
                        const uint32_t *keys, int nkeys, int self, int kind)
 {
     bool headings = ns_has(pc, "headings", "true");
-    uint32_t sorted[8];
-    int j, k, n = 0;
+    int i, j, k, p, last = -1;
 
     if (!ix)
         return 0;
-    /* In key order, as the index holds them, each key once */
-    for (k = 0; k < nkeys && n < (int)ARRAYLEN(sorted); k++)
+    for (i = 0; i < ix->count && ns_room(pc); i++)
     {
-        for (j = n; j > 0 && sorted[j - 1] > keys[k]; j--)
+        const struct name_mention *m = &ix->m[i];
+        const struct notes_page *pg;
+        struct ns_out *o;
+
+        for (k = 0; k < nkeys && (!keys[k] || keys[k] != m->key); k++)
             ;
-        if (!keys[k] || (j > 0 && sorted[j - 1] == keys[k]))
+        if (k == nkeys || m->file == last || m->file >= ix->nfiles)
             continue;
-        memmove(sorted + j + 1, sorted + j, (n - j) * sizeof(sorted[0]));
-        sorted[j] = keys[k];
-        n++;
-    }
-    for (k = 0; k < n && ns_room(pc); k++)
-    {
-        struct name_mention m;
-        uint32_t i;
-        int last = -1;
-
-        for (i = name_index_first(ix, sorted[k]);
-             ns_room(pc) && name_index_mention(ix, i, &m)
-             && m.key == sorted[k]; i++)
-        {
-            char head[128];
-            struct name_file f;
-            const struct notes_page *pg;
-            struct ns_out *o;
-            int p;
-
-            if (m.file == last || !name_index_file(ix, m.file, &f))
-                continue;
-            last = m.file;
-            /* once each, though named under two keys */
-            for (j = 0; j < k && !name_index_names_in(ix, sorted[j], m.file);
-                 j++)
-                ;
-            if (j < k)
-                continue;
-            p = ns_index_page(&f);
-            if (p < 0 || p == self || !(pg = notes_page_get(p))
-                || !ns_kind_ok(pc, pg) || (kind && pg->kind != kind))
-                continue;
-            o = ns_item();
-            if (!ns_page_link(o, p))
-                continue;
-            if (headings && name_index_section(ix, &f, &m, head, sizeof(head)))
+        last = m->file;
+        p = ns_index_page(ix, m->file);
+        if (p < 0 || p == self)
+            continue;
+        /* once each, though named under two keys */
+        for (j = 0; j < i; j++)
+            if (ix->m[j].file == m->file)
             {
-                const char *parts[1] = { head };
-
-                ns_suffix(o, parts, 1);
+                for (k = 0; k < nkeys && keys[k] != ix->m[j].key; k++)
+                    ;
+                if (k < nkeys)
+                    break;
             }
-            ns_item_done(false);
+        if (j < i)
+            continue;
+        if (!(pg = notes_page_get(p)) || !ns_kind_ok(pc, pg)
+            || (kind && pg->kind != kind))
+            continue;
+        o = ns_item();
+        ns_page_link(o, p);
+        if (headings && m->section != NAME_NONE
+            && m->section < ix->nstrings)
+        {
+            const char *parts[1] = { ix->strings + ix->str_off[m->section] };
+
+            ns_suffix(o, parts, 1);
         }
+        ns_item_done(false);
     }
     return ni.count;
 }
@@ -1558,8 +1547,8 @@ static int ns_pages(const struct ns_piece *pc)
     ns_order(rows, n, true, false);
     for (i = 0; i < n && ns_room(pc); i++)
     {
-        if (ns_page_link(ns_item(), rows[i][0]))
-            ns_item_done(false);
+        ns_page_link(ns_item(), rows[i][0]);
+        ns_item_done(false);
     }
     return ni.count;
 }
@@ -1569,7 +1558,7 @@ static int ns_pages(const struct ns_piece *pc)
 struct ns_state
 {
     const struct notes_doc *d;
-    struct name_index *ix;
+    const struct name_index *ix;
     struct ns_out o;
     long head;                  /* where the heading just written starts */
     const char *text;           /* the page as written, for {{contents}} */
@@ -1612,7 +1601,7 @@ static int ns_contents(const struct ns_piece *pc, const char *text)
 
 /* The mentions of `keys`, under a heading a kind of page for group=kind */
 static void ns_mentions_grouped(const struct ns_piece *pc,
-                                struct name_index *ix,
+                                const struct name_index *ix,
                                 const uint32_t *keys, int self)
 {
     static const int kinds[][2] = {
@@ -1717,7 +1706,7 @@ static void ns_values(struct ns_state *st, const char *s, size_t n)
 {
     static char line[4096], value[NS_VALUE_MAX * 2];
     struct ns_out lo = { line, sizeof(line), 0 };
-    const char *start = s, *end, *seg;
+    const char *end, *seg;
     bool first = true;
 
     /* a file written on Windows ends its lines "\r\n" */
@@ -1749,14 +1738,8 @@ static void ns_values(struct ns_state *st, const char *s, size_t n)
                         ns_puts(&lo, ni.buf + ni.off[i]);
                     }
             }
-            else
-            {
-                ns_bracketed = s > start && s[-1] == '['
-                               && s + used < end && s[used] == ']';
-                if (ns_value(st->d, &pc, value, sizeof(value)))
-                    ns_puts(&lo, value);
-                ns_bracketed = false;
-            }
+            else if (ns_value(st->d, &pc, value, sizeof(value)))
+                ns_puts(&lo, value);
             ns_in_line = false;
             s += used;
         }
@@ -1922,26 +1905,6 @@ static bool ns_uses(const char *text, const char *name)
     return false;
 }
 
-/* Whether `text` links to the name whose key is `key` */
-static bool ns_links_to(const char *text, uint32_t key)
-{
-    const char *s, *e;
-
-    for (s = strchr(text, '['); s; s = strchr(s + 1, '['))
-    {
-        size_t len;
-
-        for (e = s + 1; *e && *e != ']' && *e != '\n'; e++)
-            ;
-        if (*e != ']')
-            continue;
-        len = notes_bare_len(s + 1, e - s - 1);
-        if (len && art_name_hash_n(s + 1, len) == key)
-            return true;
-    }
-    return false;
-}
-
 /* The address of a `[label](address)` whose `]` is at `e`, its `<>`
  * left out, into `*a` and `*n`; false for none, or the web's. The Markdown
  * back end decides the same (ts_text.c). */
@@ -1968,6 +1931,26 @@ static bool ns_address(const char *e, const char **a, size_t *n)
         if (*p == ':')
             return false;
     return true;
+}
+
+/* Whether `text` links to the name whose key is `key` */
+static bool ns_links_to(const char *text, uint32_t key)
+{
+    const char *s, *e;
+
+    for (s = strchr(text, '['); s; s = strchr(s + 1, '['))
+    {
+        size_t len;
+
+        for (e = s + 1; *e && *e != ']' && *e != '\n'; e++)
+            ;
+        if (*e != ']')
+            continue;
+        len = notes_bare_len(s + 1, e - s - 1);
+        if (len && art_name_hash_n(s + 1, len) == key)
+            return true;
+    }
+    return false;
 }
 
 /* Whether `text` links to an album of the library album artist at `seek`,
@@ -2122,6 +2105,8 @@ static void ns_part_of(struct notes_doc *d, const char *name)
 {
     struct tagcache_album row;
     int album = notes_album_named(name, strlen(name), d->artist);
+    char title[sizeof(d->title)], part[64];
+    const char *s, *last = NULL;
 
     if (album < 0 || !tagcache_album_get(album, &row)
         || (d->kind == NOTES_PAGE_ALBUM && d->album == album))
@@ -2131,31 +2116,81 @@ static void ns_part_of(struct notes_doc *d, const char *name)
     d->artist = row.artist_art_hash;
     d->artist_seek = row.artist_seek;
     d->part = true;
+    /* The title is the album's own and the part its file names: a file name
+     * can't hold every character an album's can (no ":" on FAT) */
+    for (s = d->title; (s = strstr(s, " - ")); s += 3)
+        last = s;
+    if (last && notes_album_title(album, title, sizeof(title)))
+    {
+        strlcpy(part, last, sizeof(part));
+        snprintf(d->title, sizeof(d->title), "%s%s", title, part);
+    }
 }
 
-int notes_album_parts(const struct notes_doc *d, struct name_index *ix,
-                      int *pages, int max)
+/* The album's other pages its files' names give, beside `pages`' `n`:
+ * in /Notes/Albums, named for the album's own page and a part --
+ * "Artist - Album - Credits" -- and no library album's own. They are found
+ * so with no names index, or past the pages it holds. */
+static int ns_parts_by_name(const struct notes_doc *d, int *pages, int n,
+                            int max)
 {
-    uint32_t i;
-    int n = 0;
+    static char stem[MAX_PATH];
+    const struct notes_page *own = notes_page_get(d->page);
+    const char *path, *dot, *dash = NULL, *s;
+    size_t len;
+    int i, j, count = notes_page_count();
 
-    if (!ix || d->kind != NOTES_PAGE_ALBUM || d->album < 0)
-        return 0;
-    for (i = 0; i < ix->nalbums && n < max; i++)
+    if (!own || own->dir)
+        return n;
+    path = path_key_strip(notes_page_path(own));
+    if (!(dot = strrchr(path, '.')))
+        return n;
+    len = dot - path;
+    if (d->part)                    /* the album's page: less " - Part" */
+        for (s = path; (s = strstr(s, " - ")) && s < dot; s++)
+            dash = s;
+    if (d->part && !dash)
+        return n;
+    if (dash)
+        len = dash - path;
+    snprintf(stem, sizeof(stem), "%.*s - ", (int)len, path);
+    len += 3;
+    for (i = 0; i < count && n < max; i++)
     {
-        int file = name_index_album_file(ix, i);
-        struct name_file f;
-        const struct notes_page *pg;
+        const struct notes_page *pg = notes_page_get(i);
 
-        if (file < 0 || !name_index_file(ix, file, &f)
-            || f.page == d->page || !(pg = notes_page_get(f.page))
-            || pg->hash != f.hash
-            || !name_index_string(ix, f.album, ns_buf, sizeof(ns_buf)))
+        if (!pg || pg->kind != NOTES_PAGE_ALBUM || pg->dir || i == d->page
+            || strncasecmp(path_key_strip(notes_page_path(pg)), stem, len))
             continue;
-        if (notes_album_named(ns_buf, strlen(ns_buf), d->artist) == d->album)
-            pages[n++] = f.page;
+        for (j = 0; j < n && pages[j] != i; j++)
+            ;
+        if (j == n && notes_page_album(i) < 0)
+            pages[n++] = i;
     }
     return n;
+}
+
+int notes_album_parts(const struct notes_doc *d, const struct name_index *ix,
+                      int *pages, int max)
+{
+    int i, n = 0;
+
+    if (d->kind != NOTES_PAGE_ALBUM || d->album < 0)
+        return 0;
+    for (i = 0; ix && i < ix->nfiles && n < max; i++)
+    {
+        const struct name_file *f = &ix->files[i];
+        const struct notes_page *pg = notes_page_get(f->page);
+        const char *s;
+
+        if (f->album == NAME_NONE || f->page == d->page || !pg
+            || name_index_path_hash(notes_page_path(pg)) != f->hash)
+            continue;
+        s = ix->strings + ix->str_off[f->album];
+        if (notes_album_named(s, strlen(s), d->artist) == d->album)
+            pages[n++] = f->page;
+    }
+    return ns_parts_by_name(d, pages, n, max);
 }
 
 bool notes_library_waiting(void)
@@ -2165,11 +2200,10 @@ bool notes_library_waiting(void)
 }
 
 size_t notes_source(const struct notes_target *t, struct notes_doc *d,
-                    struct name_index *ix, char *out, size_t size,
+                    const struct name_index *ix, char *out, size_t size,
                     char *scratch, size_t scratch_size)
 {
     struct ns_state st = { d, ix, { out, size, 0 }, -1, scratch };
-    static char path[MAX_PATH];
     const struct notes_page *pg;
     char tail[64], album[NS_VALUE_MAX];
 
@@ -2193,8 +2227,8 @@ size_t notes_source(const struct notes_target *t, struct notes_doc *d,
         ns_expand(&st, scratch);
         return st.o.len;
     }
-    if (!notes_page_path(pg, path, sizeof(path))
-        || ns_read(path, scratch, scratch_size, album, sizeof(album)) < 0)
+    if (ns_read(notes_page_path(pg), scratch, scratch_size, album,
+                sizeof(album)) < 0)
         return 0;
     if (album[0])
         ns_part_of(d, album);

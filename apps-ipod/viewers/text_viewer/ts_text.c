@@ -10,8 +10,8 @@
 #define TIN 256
 
 /* The most one input byte can make the filter emit: a held `[name]` with
- * its marks, and its `(address)` or the word held after its `:`, replayed.
- * flt_pull() feeds a byte only with this much room. */
+ * its two marks, and the word held after its `:`, replayed. flt_pull() feeds
+ * a byte only with this much room. */
 #define FLT_ROOM   480
 #define MD_NAME_MAX 192
 #define MD_DEF_MAX  16
@@ -34,6 +34,7 @@ struct flt_st {
     /* markdown */
     int at_bol, fence, info, tick, link, esc;
     int code, hashes, heading, quote, dim, bold, stars, unders, bang, image;
+    int small;                      /* inside <small> */
     uint8_t prev;                   /* the last byte emitted, 0 at the start */
     size_t nlen;
     uint8_t name[MD_NAME_MAX];      /* a [label] until what follows it shows
@@ -44,9 +45,10 @@ struct flt_st {
     size_t alen;
     int adepth, aover;              /* brackets open inside it; too long */
     uint8_t addr[MD_ADDR_MAX];      /* a name's `(address)`, until its `)`
-                                     * shows a page's place or the web */
-    int skip;                     /* MD_SKIP_*: inside what is left out */
-    int opened;                     /* bytes of "<!--" held */
+                                     * shows a page's location or the web */
+    int skip;                       /* MD_SKIP_*: inside what is left out */
+    int opened;                     /* bytes held of a tag md_tags has */
+    uint8_t held[8];
     int dashes;                     /* '-'s just seen, in a comment */
     int eat_nl;                     /* a comment that was its line's all */
     int front, front_done;          /* '-'s opening the file, and whether
@@ -287,7 +289,7 @@ static void md_label_alone(flt_st *s)
 }
 
 /* Whether a held `(address)` is the web's -- a scheme, `www.`, or a `#`
- * anchor -- rather than a page's place under /Notes */
+ * anchor -- rather than a page's location under /Notes */
 static int md_addr_is_web(const uint8_t *a, size_t n)
 {
     size_t i;
@@ -301,9 +303,9 @@ static int md_addr_is_web(const uint8_t *a, size_t n)
     return 0;
 }
 
-/* The held `[label](address)`: a page's place makes the label a name whose
- * hidden part is TS_ADDRESS and the place, its spaces (and `%20`s) no-break
- * spaces; a web address leaves the label as words */
+/* The held `[label](address)`: a page's location makes the label a name
+ * whose hidden part is TS_ADDRESS and the location, its spaces (and
+ * `%20`s) no-break spaces; a web address leaves the label as words */
 static void md_addressed(flt_st *s)
 {
     const uint8_t *a = s->addr;
@@ -435,7 +437,31 @@ static int md_item_more(flt_st *s, uint8_t c)
 /* What md_take() is leaving out */
 enum { MD_SKIP_NONE = 0, MD_SKIP_COMMENT, MD_SKIP_FRONT };
 
-static const uint8_t md_open[] = "<!--";
+/* What md_take() holds a `<` for: a comment's start, and small text */
+static const char *const md_tags[] = { "<!--", "<small>", "</small>" };
+enum { MD_TAG_COMMENT, MD_TAG_SMALL, MD_TAG_SMALL_END };
+
+/* Whether the `n` bytes held start one of md_tags, any capitals; the one
+ * they are the whole of in *whole, else -1 */
+static int md_tag_start(const uint8_t *h, int n, int *whole)
+{
+    unsigned i;
+    int any = 0;
+
+    *whole = -1;
+    for (i = 0; i < sizeof(md_tags) / sizeof(md_tags[0]); i++)
+    {
+        int len = strlen(md_tags[i]);
+
+        if (n <= len && !strncasecmp((const char *)h, md_tags[i], n))
+        {
+            any = 1;
+            if (n == len)
+                *whole = i;
+        }
+    }
+    return any;
+}
 
 /* The bytes md_take() held, let go: they were not what it held them for */
 static void md_let_go(flt_st *s)
@@ -444,7 +470,7 @@ static void md_let_go(flt_st *s)
 
     s->opened = 0;
     for (i = 0; i < n; i++)
-        md_feed(s, md_open[i]);
+        md_feed(s, s->held[i]);
 }
 
 /* A front matter line: at its start, inside its key, or YAML -- blank,
@@ -576,17 +602,38 @@ static void md_take(flt_st *s, uint8_t c)
         if (c == '\n')
             return;
     }
-    if (s->opened && c != md_open[s->opened])
-        md_let_go(s);
-    if (!md_in_code(s) && s->link != LK_IN_LABEL && s->link != LK_IN_ADDR
-        && c == md_open[s->opened])
+    if (s->opened)
     {
-        if (++s->opened < 4)
+        int whole;
+
+        s->held[s->opened] = c;
+        if (md_tag_start(s->held, s->opened + 1, &whole))
+        {
+            s->opened++;
+            if (whole < 0)
+                return;
+            s->opened = 0;
+            if (whole == MD_TAG_COMMENT)
+            {
+                s->skip = MD_SKIP_COMMENT;
+                s->dashes = 0;
+                s->eat_nl = s->at_bol && !s->hashes && !s->quote;
+            }
+            else if (s->small != (whole == MD_TAG_SMALL))
+            {
+                s->small = whole == MD_TAG_SMALL;
+                ts_emit_cp(&s->out, s->small ? TS_SMALL_OPEN
+                                             : TS_SMALL_CLOSE);
+            }
             return;
-        s->opened = 0;
-        s->skip = MD_SKIP_COMMENT;
-        s->dashes = 0;
-        s->eat_nl = s->at_bol && !s->hashes && !s->quote;
+        }
+        md_let_go(s);
+    }
+    if (!md_in_code(s) && s->link != LK_IN_LABEL
+        && s->link != LK_IN_ADDR && c == '<')
+    {
+        s->held[0] = c;
+        s->opened = 1;
         return;
     }
     md_feed(s, c);
@@ -693,7 +740,7 @@ static void md_feed(flt_st *s, uint8_t c)
             s->link = LK_IN_ADDR;
             return;
         }
-        if (c == '(' || c == '[') {            /* [label](url), [label][ref] */
+        if (c == '(' || c == '[') {             /* [label](url), [label][ref] */
             md_label(s, 0, MD_WORDS);
             s->link = LK_IN_TARGET;
             return;
@@ -769,6 +816,7 @@ static void md_feed(flt_st *s, uint8_t c)
     if (c == '\n') {
         if (s->dim) { ts_emit_cp(&s->out, TS_DIM_CLOSE); s->dim = 0; }
         if (s->bold) { ts_emit_cp(&s->out, TS_BOLD_CLOSE); s->bold = 0; }
+        if (s->small) { ts_emit_cp(&s->out, TS_SMALL_CLOSE); s->small = 0; }
         if (s->heading) { ts_emit_cp(&s->out, TS_HEADING_CLOSE); s->heading = 0; }
         s->hashes = 0;
         s->quote = 0;

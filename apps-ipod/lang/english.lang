@@ -29586,18 +29586,18 @@
   desc: liner notes setting: where Liner Notes opened from Now Playing lands
   user: core
   <source>
-    *: "Open At"
+    *: "Open From Now Playing At"
   </source>
   <dest>
-    *: "Open At"
+    *: "Open From Now Playing At"
   </dest>
   <voice>
-    *: "Open At"
+    *: "Open From Now Playing At"
   </voice>
 </phrase>
 <phrase>
   id: LANG_NOTES_PLAYING_TRACK
-  desc: liner notes Open At choice: the playing track's place on its album's pages
+  desc: liner notes Open From Now Playing At choice: the playing track's place on its album's pages
   user: core
   <source>
     *: "Playing Track"
@@ -29611,16 +29611,16 @@
 </phrase>
 <phrase>
   id: LANG_NOTES_ALBUM_PAGE
-  desc: liner notes Open At choice: the top of the album's page
+  desc: liner notes Open From Now Playing At choice: the top of the album's page
   user: core
   <source>
-    *: "Top of Album Page"
+    *: "Album Page"
   </source>
   <dest>
-    *: "Top of Album Page"
+    *: "Album Page"
   </dest>
   <voice>
-    *: "Top of Album Page"
+    *: "Album Page"
   </voice>
 </phrase>
 <phrase>
@@ -30812,6 +30812,174 @@
   </dest>
   <voice>
     *: "longest"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NOTES_PLAY_BUTTON
+  desc: liner notes setting: what a press of Play does on a page
+  user: core
+  <source>
+    *: "Play Button"
+  </source>
+  <dest>
+    *: "Play Button"
+  </dest>
+  <voice>
+    *: "Play Button"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NOTES_PLAY_PAUSE
+  desc: liner notes Play Button choice: pause and resume
+  user: core
+  <source>
+    *: "Play/Pause"
+  </source>
+  <dest>
+    *: "Play/Pause"
+  </dest>
+  <voice>
+    *: "Play/Pause"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NOTES_HEADINGS
+  desc: liner notes Play Button choice: Play and Menu move between a page's headings
+  user: core
+  <source>
+    *: "Headings"
+  </source>
+  <dest>
+    *: "Headings"
+  </dest>
+  <voice>
+    *: "Headings"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NOTES_HOLD_PLAY
+  desc: liner notes setting: what a long press of Play does on a page
+  user: core
+  <source>
+    *: "Long Press Play"
+  </source>
+  <dest>
+    *: "Long Press Play"
+  </dest>
+  <voice>
+    *: "Long Press Play"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NOTES_NOTHING
+  desc: liner notes Long Press Play choice: a long press of Play does nothing
+  user: core
+  <source>
+    *: "Nothing"
+  </source>
+  <dest>
+    *: "Nothing"
+  </dest>
+  <voice>
+    *: "Nothing"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NOTES_PAGE_TURNS
+  desc: liner notes setting: whether Left and Right turn a screen of text, and on which press
+  user: core
+  <source>
+    *: "Page Turns"
+  </source>
+  <dest>
+    *: "Page Turns"
+  </dest>
+  <voice>
+    *: "Page Turns"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NOTES_TURNS_HOLD
+  desc: liner notes Page Turns choice: holding Left or Right turns a screen
+  user: core
+  <source>
+    *: "Hold Left-Right"
+  </source>
+  <dest>
+    *: "Hold Left-Right"
+  </dest>
+  <voice>
+    *: "Hold Left Right"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NOTES_TURNS_PRESS
+  desc: liner notes Page Turns choice: pressing Left or Right turns a screen, and holding them goes back and forward
+  user: core
+  <source>
+    *: "Press Left-Right"
+  </source>
+  <dest>
+    *: "Press Left-Right"
+  </dest>
+  <voice>
+    *: "Press Left Right"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NOTES_BACKGROUND
+  desc: liner notes setting: what lies behind a page's text
+  user: core
+  <source>
+    *: "Background"
+  </source>
+  <dest>
+    *: "Background"
+  </dest>
+  <voice>
+    *: "Background"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NOTES_BACKGROUND_PLAIN
+  desc: liner notes Background choice: the page's own colour
+  user: core
+  <source>
+    *: "Plain"
+  </source>
+  <dest>
+    *: "Plain"
+  </dest>
+  <voice>
+    *: "Plain"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NOTES_BACKGROUND_BLURRED
+  desc: liner notes Background choice: the page's picture, blurred, under white text
+  user: core
+  <source>
+    *: "Blurred"
+  </source>
+  <dest>
+    *: "Blurred"
+  </dest>
+  <voice>
+    *: "Blurred"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NOTES_BACKGROUND_DARKER
+  desc: liner notes Background choice: the page's picture blurred and darkened
+  user: core
+  <source>
+    *: "Blurred Darker"
+  </source>
+  <dest>
+    *: "Blurred Darker"
+  </dest>
+  <voice>
+    *: "Blurred Darker"
   </voice>
 </phrase>
 <phrase>

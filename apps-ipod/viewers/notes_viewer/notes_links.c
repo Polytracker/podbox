@@ -19,7 +19,7 @@
  * the page's artist's, then anywhere -- and (section), a heading of the page
  * the link is on. A piece's track is written "(track N)", N its database
  * entry, as titles repeat across albums and a search for one reads every
- * title in the library.
+ * title in the library; "(notes N)" is the same track's notes icon.
  *
  * The library's side comes from the database's RAM copy alone: its album
  * table, with each album's keys worked out once for a screen into the
@@ -62,7 +62,7 @@ static struct
 {
     struct nl_album *a;
     int n;
-    struct name_index *ix;
+    const struct name_index *ix;
 } nl;
 
 static char nl_buf[256], nl_trim[256];
@@ -106,7 +106,7 @@ static bool nl_string(int tag, long seek, char *buf, size_t size)
     return true;
 }
 
-bool notes_links_begin(void *buf, size_t size, struct name_index *ix)
+bool notes_links_begin(void *buf, size_t size, const struct name_index *ix)
 {
     static char artist[256];
     int i, n = tagcache_album_count();
@@ -116,9 +116,6 @@ bool notes_links_begin(void *buf, size_t size, struct name_index *ix)
     nl.ix = ix;
     nl_last_album = -1;
     nl_anywhere = 0;
-    /* A split artist is found through the names table, which nothing else
-     * need have built since the database changed */
-    db_names_ensure();
     if (n <= 0 || n * sizeof(struct nl_album) > size)
         return false;
     nl.a = buf;
@@ -156,7 +153,17 @@ void notes_links_end(void)
 /* Whether two or more pages name `key` */
 static bool nl_named_twice(uint32_t key)
 {
-    return nl.ix && name_index_files_naming(nl.ix, key) >= 2;
+    int i, first = -1;
+
+    for (i = 0; nl.ix && i < nl.ix->count; i++)
+        if (nl.ix->m[i].key == key)
+        {
+            if (first < 0)
+                first = nl.ix->m[i].file;
+            else if (nl.ix->m[i].file != first)
+                return true;
+        }
+    return false;
 }
 
 /* Whether `b` is the older of two albums, an undated one never */
@@ -194,20 +201,9 @@ static int nl_album_work(uint32_t key)
     return -1;
 }
 
-bool notes_album_keys(int album, uint32_t keys[4])
+/* The library album the album page with keys `pg` is about, or -1 */
+static int nl_album_of(const struct notes_page *pg)
 {
-    if (album < 0 || album >= nl.n)
-        return false;
-    keys[0] = nl.a[album].work;
-    keys[1] = nl.a[album].twork;
-    keys[2] = nl.a[album].title;
-    keys[3] = nl.a[album].trimmed;
-    return true;
-}
-
-int notes_page_album(int page)
-{
-    const struct notes_page *pg = notes_page_get(page);
     struct tagcache_album row;
     int i;
 
@@ -223,6 +219,11 @@ int notes_page_album(int page)
     }
     i = nl_album_work(pg->key);
     return i >= 0 || pg->by ? i : nl_album_titled(pg->part, 0);
+}
+
+int notes_page_album(int page)
+{
+    return nl_album_of(notes_page_get(page));
 }
 
 bool notes_album_title(int album, char *buf, size_t size)
@@ -310,8 +311,9 @@ bool notes_album_by(int album, long seek)
 
 /* The reserved qualifier `len` bytes of `name` end with, NL_ANY for none;
  * a list's "(track N)" is NL_TRACK with the database entry N in `entry`,
- * else -1 */
-static int nl_reserved(const char *name, size_t len, size_t bare, int *entry)
+ * else -1, and its "(notes N)" the same with `*notes` set */
+static int nl_reserved(const char *name, size_t len, size_t bare, int *entry,
+                       bool *notes)
 {
     static const char *const words[] = { "album", "person", "track",
                                          "section" };
@@ -320,13 +322,16 @@ static int nl_reserved(const char *name, size_t len, size_t bare, int *entry)
     unsigned i;
 
     *entry = -1;
+    *notes = false;
     if (bare == len)
         return NL_ANY;
     for (i = 0; i < ARRAYLEN(words); i++)
         if (qlen == strlen(words[i]) && !strncasecmp(q, words[i], qlen))
             return i + 1;
-    if (qlen > 6 && qlen <= 6 + 9 && !strncasecmp(q, "track ", 6))
+    if (qlen > 6 && qlen <= 6 + 9 && (!strncasecmp(q, "track ", 6)
+                                      || !strncasecmp(q, "notes ", 6)))
     {
+        *notes = (q[0] | 0x20) == 'n';
         int n = 0;
 
         for (i = 6; i < qlen && q[i] >= '0' && q[i] <= '9'; i++)
@@ -422,36 +427,27 @@ static bool nl_track(uint32_t key, uint32_t artist, int album, bool anywhere,
     return false;
 }
 
+/* The best page of `kind` (0 for any) that `match` takes */
+static int nl_page(int kind, bool (*match)(const struct notes_page *,
+                                           const void *), const void *arg)
+{
+    int i, best = -1, n = notes_page_count();
+
+    for (i = 0; i < n; i++)
+    {
+        const struct notes_page *pg = notes_page_get(i);
+
+        if ((!kind || pg->kind == kind) && match(pg, arg)
+            && notes_page_better(pg, best < 0 ? NULL : notes_page_get(best)))
+            best = i;
+    }
+    return best;
+}
+
 struct nl_keys
 {
     uint32_t key, alt, work, artist;
 };
-
-/* The best page of `kind` (0 for any) that `match` takes, of those any of
- * the keys finds: every page the three matches below can take */
-static int nl_page(int kind, bool (*match)(const struct notes_page *,
-                                           const void *),
-                   const struct nl_keys *k)
-{
-    const struct { int field; uint32_t value; } probes[] = {
-        { NOTES_BY_KEY, k->key }, { NOTES_BY_KEY, k->work },
-        { NOTES_BY_ALT, k->key }, { NOTES_BY_PART, k->key },
-        { NOTES_BY_KEY, k->alt }, { NOTES_BY_ALT, k->alt },
-    };
-    int i, p, at, best = -1;
-
-    for (p = 0; p < (int)ARRAYLEN(probes); p++)
-        for (at = -1; (i = notes_pages_by(probes[p].field, probes[p].value,
-                                          &at)) >= 0; )
-        {
-            const struct notes_page *pg = notes_page_get(i);
-
-            if ((!kind || pg->kind == kind) && match(pg, k)
-                && notes_page_wins(i, best))
-                best = i;
-        }
-    return best;
-}
 
 /* An album page named for its title alone is found by its title, where the
  * page's artist decides between two */
@@ -483,15 +479,14 @@ static bool nl_other(const struct notes_page *pg, const void *arg)
  * of two pages of one album, the better (notes_page_better()) */
 static int nl_album_page(const struct nl_keys *k)
 {
-    int i, best = -1, best_row = -1, by = -1, at = -1;
+    int i, best = -1, best_row = -1, by = -1, n = notes_page_count();
 
-    /* in page order, which the choice below depends on */
-    while ((i = notes_pages_by(NOTES_BY_PART, k->key, &at)) >= 0)
+    for (i = 0; i < n; i++)
     {
         const struct notes_page *pg = notes_page_get(i);
         int row;
 
-        if (pg->kind != NOTES_PAGE_ALBUM)
+        if (pg->kind != NOTES_PAGE_ALBUM || pg->part != k->key)
             continue;
         if (k->artist && pg->by == k->artist)
         {
@@ -530,10 +525,12 @@ bool notes_link_find(const char *name, size_t len, uint32_t artist,
                      int album, struct notes_target *t)
 {
     size_t bare = notes_bare_len(name, len);
-    int entry, kind = nl_reserved(name, len, bare, &entry), i;
+    bool notes;
+    int entry, kind = nl_reserved(name, len, bare, &entry, &notes), i;
     const char *dash;
     struct nl_keys k;
 
+    t->notes = notes;
     t->to = NOTES_TO_NONE;
     t->page = t->album = t->track = -1;
     t->artist_seek = -1;
@@ -544,7 +541,7 @@ bool notes_link_find(const char *name, size_t len, uint32_t artist,
     k.alt = art_name_alt_hash_n(name, len);
     k.artist = artist;
     k.work = 0;
-    if (!k.key)
+    if (!k.key && !notes)               /* an icon's name is no word */
         return false;
 
     if (kind == NL_SECTION)
@@ -557,7 +554,8 @@ bool notes_link_find(const char *name, size_t len, uint32_t artist,
         /* The entry a list named, while it still has that title; else the
          * whole name: a title may hold " - " of its own, as "Pink Up -
          * Live" does; then "Artist - Title" */
-        if ((i = tagcache_album_of(entry)) >= 0 && nl_titled(entry, k.key))
+        if ((i = tagcache_album_of(entry)) >= 0
+            && (notes || nl_titled(entry, k.key)))
         {
             t->track = entry;
             t->album = nl_last_album = i;
@@ -622,17 +620,29 @@ bool notes_link_at(const char *addr, size_t len, uint32_t artist, int album,
                    struct notes_target *t)
 {
     const char *leaf = addr + len;
+    struct notes_page k;
     int page;
 
     while (leaf > addr && leaf[-1] != '/')
         leaf--;
-    t->to = NOTES_TO_NONE;
-    t->page = t->album = t->track = -1;
-    t->artist_seek = -1;
     if (leaf > addr && (page = notes_page_at(addr, len)) >= 0
         && nl_found_page(page, t))
     {
         t->key = art_name_hash_n(leaf, addr + len - leaf);
+        return true;
+    }
+    /* Not in the index, a scraper's wiki's never is: the file itself, a
+     * file page, which the screen opens by the address */
+    if (leaf > addr && notes_file_keys(addr, len, &k))
+    {
+        memset(t, 0, sizeof(*t));
+        t->to = NOTES_TO_PAGE;
+        t->page = NOTES_PAGE_FILE;
+        t->track = -1;
+        t->key = k.key;
+        t->album = nl_album_of(&k);
+        t->artist_seek = k.kind == NOTES_PAGE_PERSON
+                         ? notes_artist_seek(k.key, k.alt, k.part, NULL) : -1;
         return true;
     }
     return notes_link_find(leaf, addr + len - leaf, artist, album, t);

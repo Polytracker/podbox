@@ -42,6 +42,11 @@ bool art_banner_sweep(void *workbuf, size_t worksz, bool (*stop)(void));
  * `size` bytes, to work in: only a .jpg of exactly the banner's size, which
  * beside a page of its name the sweep does not cache. False for any other
  * picture, or none. */
+/* Whether the picture at `path` is a .jpg of exactly the banner's size,
+ * drawn as it is by art_banner_draw() rather than cached. `buf`, `size`
+ * bytes, is a decoder's work area to read its header with. */
+bool art_banner_exact(const char *path, void *buf, size_t size);
+
 bool art_banner_draw(const char *path, void *px, void *buf, size_t size);
 
 /* Forgets every cached banner, so the next sweep makes them all again */
