@@ -44,7 +44,7 @@
  * Brightness, and the colour and banner settings, below the other pages of
  * an album's: its own and those whose front matter names it
  * (notes_album_parts()). A finger resting on the wheel keeps the backlight
- * on, as a press does, until the hold switch goes on.
+ * on, as a press does, except with the hold switch on.
  *
  * Parts, in order:
  *   - the buffer, colours and the screen
@@ -3580,18 +3580,15 @@ static int nv_play_on_leaving(int ret)
 
 /* The click wheel driver's: true from a touch until the finger lifts. It
  * may report nothing while a finger rests still, so the poll keeps the light
- * on in its place. The hold switch stops the wheel with the flag as it was,
- * so the hold disarms it until the next button or scroll. */
+ * on in its place. The hold switch powers the wheel down with the flag as it
+ * was, so hold clears it; the wheel started again reports a finger anew. */
 extern bool wheel_is_touched;
-static bool nv_touch_armed;
 
-static void nv_keep_lit(int action)
+static void nv_keep_lit(void)
 {
     if (button_hold())
-        nv_touch_armed = false;
-    else if (action != ACTION_NONE)
-        nv_touch_armed = true;
-    else if (nv_touch_armed && wheel_is_touched)
+        wheel_is_touched = false;
+    else if (wheel_is_touched)
     {
         backlight_on();
         reset_poweroff_timer();
@@ -3635,7 +3632,6 @@ static int nv_run(const struct nv_req *r)
     else
         nv.nfwd = 0;
     nv_draw();
-    nv_touch_armed = true;      /* the screen was opened with a press */
 
     while (1)
     {
@@ -3643,7 +3639,8 @@ static int nv_run(const struct nv_req *r)
 
         keyclick_set_callback(nv_keyclick, NULL);
         action = get_action(CONTEXT_WPS, nv_dirty ? TIMEOUT_NOBLOCK : NV_POLL);
-        nv_keep_lit(action);
+        if (action == ACTION_NONE)
+            nv_keep_lit();
 
         switch (action)
         {
