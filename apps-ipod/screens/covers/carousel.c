@@ -163,6 +163,9 @@ pix_t pf_fg2_color;    /* the caption's second line, the artist */
 
 /* Pre-extracted RGB565 channel masks for fade_color() performance */
 static unsigned int pf_bg_rb;  /* pf_bg_color & 0xf81f */
+/* Over Blurred Art a reflection fades into the art behind it, pixel by pixel,
+ * rather than into one colour */
+static bool pf_reflect_over_art;
 static unsigned int pf_bg_g;   /* pf_bg_color & 0x7e0 */
 
 static bool pf_backdrop_update(void);
@@ -195,10 +198,12 @@ static void pf_update_dynamic_colors(void)
     /* Over blurred art the captions take Scrim's list colours -- white, and
      * the album's vivid colour lightened to read -- and fades go to black,
      * which is what the edges of the art have been scrimmed towards. */
+    pf_reflect_over_art = false;
     if (pf_backdrop_update())
     {
         unsigned dominant, vivid;
 
+        pf_reflect_over_art = true;
         pf_fg_color = (pix_t)LCD_RGBPACK(255, 255, 255);
         pf_fg2_color = dynamic_colors_roles(&dominant, &vivid)
                      ? (pix_t)color_tone_bound(vivid, 85, 1)
@@ -2806,6 +2811,21 @@ static void NO_INLINE draw_run_reflect(struct pf_col *k, int step,
     unsigned int p = k->p;
     const int dp = k->dp;
 
+    if (pf_reflect_over_art)
+    {
+        /* The art is already in the buffer under the reflection */
+        for (int n = k->n; n > 0; n--)
+        {
+            unsigned int row = p >> PFREAL_SHIFT;
+            const struct pf_fade *f = &t[row - base];
+            unsigned int bg = *pixel, na = 0x100 - f->a;
+
+            *pixel = fade_color(src[row], f->a, (bg & 0xf81f) * na,
+                                (bg & 0x7e0) * na);
+            p += dp; pixel += step;
+        }
+        return;
+    }
     for (int n = k->n; n > 0; n--)
     {
         unsigned int row = p >> PFREAL_SHIFT;
