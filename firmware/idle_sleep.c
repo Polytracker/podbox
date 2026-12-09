@@ -60,13 +60,16 @@ void idle_sleep_set_poweroff(int choice)
     poweroff_choice = choice;
 }
 
-/* The sleep on battery before the power-off, in ticks; -1 for none */
+/* The sleep on battery before the power-off, in ticks; -1 for none, 0 for
+   Straight Away, which powers off at the sleep's first step */
 static long poweroff_ticks(void)
 {
-    static const signed char hours[] = { 0, 2, 6, 12, 24, 48, -1 };
-    int h = hours[(unsigned)poweroff_choice < ARRAYLEN(hours)
-                  ? poweroff_choice : 0];
+    static const signed char hours[] = { 0, 0, 2, 6, 12, 24, 48, -1 };
+    int c = (unsigned)poweroff_choice < ARRAYLEN(hours) ? poweroff_choice : 0;
+    int h = hours[c];
 
+    if (c == 1)
+        return 0;
     if (h < 0)
         return -1;
     if (h > 0)

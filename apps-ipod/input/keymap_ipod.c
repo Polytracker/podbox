@@ -124,6 +124,17 @@ static const struct button_mapping button_context_wps[]  = {
     LAST_ITEM_IN_LIST,
 }; /* button_context_wps */
 
+#ifdef HAVE_IDLE_SLEEP
+/* Long Press Play Timing: While Held. The long press acts at the first
+ * repeat, as on players without sleep; a held Play then does it before
+ * the sleep too */
+static const struct button_mapping button_context_wps_held[]  = {
+    { ACTION_WPS_STOP,      BUTTON_PLAY|BUTTON_REPEAT,      BUTTON_PLAY },
+    { ACTION_NONE,          BUTTON_PLAY|BUTTON_REL,         BUTTON_PLAY|BUTTON_REPEAT },
+    LAST_ITEM_IN_LIST__NEXTLIST(CONTEXT_CUSTOM|CONTEXT_WPS),
+}; /* button_context_wps_held */
+#endif
+
 static const struct button_mapping button_context_settings[]  = {
     { ACTION_SETTINGS_INC,          BUTTON_SCROLL_FWD,         BUTTON_NONE },
     { ACTION_SETTINGS_INCREPEAT,    BUTTON_SCROLL_FWD|BUTTON_REPEAT,  BUTTON_NONE },
@@ -475,6 +486,12 @@ const struct button_mapping* get_context_mapping(int context)
         case CONTEXT_STD:
             return button_context_standard;
         case CONTEXT_WPS:
+#ifdef HAVE_IDLE_SLEEP
+            if (global_settings.wps_long_press_play_timing)
+                return button_context_wps_held;
+            /* else fall through to CUSTOM|CONTEXT_WPS */
+        case CONTEXT_CUSTOM|CONTEXT_WPS:
+#endif
             return button_context_wps;
 
         case CONTEXT_TREE:

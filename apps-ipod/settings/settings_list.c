@@ -1192,9 +1192,10 @@ const struct settings_list settings[] = {
     /* hours of sleep on battery before the power-off; Auto by Battery
        Capacity (idle_sleep.c) */
     CHOICE_SETTING(0, sleep_poweroff, LANG_SLEEP_POWEROFF, 0,
-                   "sleep poweroff", "auto,2h,6h,12h,24h,2d,never",
-                   idle_sleep_set_poweroff, 7,
-                   ID2P(LANG_AUTO), ID2P(LANG_SLEEP_POWEROFF_2H),
+                   "sleep poweroff", "auto,now,2h,6h,12h,24h,2d,never",
+                   idle_sleep_set_poweroff, 8,
+                   ID2P(LANG_AUTO), ID2P(LANG_SLEEP_POWEROFF_NOW),
+                   ID2P(LANG_SLEEP_POWEROFF_2H),
                    ID2P(LANG_SLEEP_POWEROFF_6H), ID2P(LANG_SLEEP_POWEROFF_12H),
                    ID2P(LANG_SLEEP_POWEROFF_24H), ID2P(LANG_SLEEP_POWEROFF_2D),
                    ID2P(LANG_NEVER)),
@@ -2258,6 +2259,14 @@ const struct settings_list settings[] = {
                    &wps_long_press_play_default, "wps long press play action",
                    wps_context_menu_load_from_cfg, wps_context_menu_write_to_cfg,
                    wps_context_menu_is_changed, wps_context_menu_set_default),
+#ifdef HAVE_IDLE_SLEEP
+    /* when the long press acts (keymap_ipod.c) */
+    CHOICE_SETTING(0, wps_long_press_play_timing,
+                   LANG_WPS_LONG_PRESS_PLAY_TIMING, 0,
+                   "wps long press play timing", "release,held", NULL, 2,
+                   ID2P(LANG_LONG_PRESS_ON_RELEASE),
+                   ID2P(LANG_LONG_PRESS_WHILE_HELD)),
+#endif
     TEXT_SETTING(0, theme_toggle, "theme toggle", "", NULL, NULL),
     CHOICE_SETTING(0, go_to_album_via, LANG_GO_TO_ALBUM_VIA, ALBUM_VIA_DIRECT,
                    "go to album via", "direct,album,album artist,artist,genre",
