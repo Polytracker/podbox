@@ -458,6 +458,7 @@ static const struct tag_row tag_rows[] = {
 { "wps select action",   TAG_APPEARANCE,                         "select action" },
 { "wps menu action",     TAG_APPEARANCE,                         "menu button back previous screen" },
 { "wps long press play action", TAG_APPEARANCE,                  "play button long press hold album covers stop" },
+{ "wps long press play timing", TAG_APPEARANCE,                  "play button long press release held timing liner notes" },
 { "go to album via",     TAG_ADVANCED|TAG_LIBRARY|TAG_APPEARANCE, "go to album artist genre path" },
 { "shortcuts instead of quickscreen", TAG_SYSTEM|TAG_APPEARANCE, "quickscreen shortcuts" },
 { "remember list positions", TAG_APPEARANCE, "remember list position cursor selection menu" },

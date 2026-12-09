@@ -1580,8 +1580,9 @@ charging. On the 4G the screen is blank while it sleeps.
 [sleep poweroff]
 How long the player may sleep on battery before it switches itself off.
 Auto works it out from Battery Capacity, so that a sleep uses about 5 % of
-the battery. On a charger it never switches off, and below 20 % it does
-after 10 minutes, whatever this says.
+the battery. Straight Away switches it off instead of sleeping, after Sleep
+After and on a held Play, as players without sleep do. On a charger it
+never switches off, and below 20 % it does after 10 minutes.
 
 [sleeptimer duration]
 How long the sleep timer runs for, after which the music pauses and the
@@ -1676,6 +1677,12 @@ anywhere else Select can -- Music, Files, Go to Album -- or stop playback.
 [wps long press play action]
 What a long press of Play does on the now-playing screen: open Album Covers
 over it, stop playback, or any of the actions Select offers.
+
+[wps long press play timing]
+When a long press of Play acts, on the now-playing screen and in Liner
+Notes. On Release waits until Play is let go, so holding Play on to sleep
+does nothing else first. While Held acts after about 0.3 s, with Play still
+down; holding Play on to sleep then does the long press first.
 
 [go to album via]
 Where Go to Album on the now-playing screen opens the album. Direct opens it

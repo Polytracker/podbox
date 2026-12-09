@@ -29846,6 +29846,20 @@
   </voice>
 </phrase>
 <phrase>
+  id: LANG_SLEEP_POWEROFF_NOW
+  desc: Turn Off After Sleep's value: switch off instead of sleeping
+  user: core
+  <source>
+    *: "Straight Away"
+  </source>
+  <dest>
+    *: "Straight Away"
+  </dest>
+  <voice>
+    *: "Straight Away"
+  </voice>
+</phrase>
+<phrase>
   id: LANG_SLEEP_POWEROFF_2D
   desc: Turn Off After Sleep's value
   user: core
@@ -30812,5 +30826,47 @@
   </dest>
   <voice>
     *: "longest"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_WPS_LONG_PRESS_PLAY_TIMING
+  desc: in Now Playing Screen settings: whether a long press of Play acts as Play is let go or while it is still held
+  user: core
+  <source>
+    *: "Long Press Play Timing"
+  </source>
+  <dest>
+    *: "Long Press Play Timing"
+  </dest>
+  <voice>
+    *: "Long Press Play Timing"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_LONG_PRESS_ON_RELEASE
+  desc: Long Press Play Timing's value: the long press acts as Play is let go
+  user: core
+  <source>
+    *: "On Release"
+  </source>
+  <dest>
+    *: "On Release"
+  </dest>
+  <voice>
+    *: "On Release"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_LONG_PRESS_WHILE_HELD
+  desc: Long Press Play Timing's value: the long press acts while Play is still held
+  user: core
+  <source>
+    *: "While Held"
+  </source>
+  <dest>
+    *: "While Held"
+  </dest>
+  <voice>
+    *: "While Held"
   </voice>
 </phrase>

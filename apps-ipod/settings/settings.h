@@ -648,6 +648,9 @@ struct user_settings
     int wps_select_action; /* a hotkey action, as item 0 -- see HK_CTX_SET */
     int wps_menu_action;   /* a hotkey action, as item 0 -- see HK_CTX_SET */
     int wps_long_press_play_action; /* the same, for a long press of PLAY */
+#ifdef HAVE_IDLE_SLEEP
+    int wps_long_press_play_timing; /* 0 on release, 1 while held */
+#endif
     int go_to_album_via;   /* ALBUM_VIA_ */
     int ff_rewind_min_step; /* FF/Rewind minimum step size */
     int ff_rewind_accel; /* FF/Rewind acceleration (in seconds per doubling) */
@@ -1001,7 +1004,8 @@ struct user_settings
     int battery_capacity; /* in mAh */
 #endif
 #ifdef HAVE_IDLE_SLEEP
-    int sleep_poweroff; /* Turn Off After Sleep: Auto, 2 h ... Never */
+    int sleep_poweroff; /* Turn Off After Sleep: Auto, Straight Away, 2 h ...
+                           Never */
 #endif
     int usb_charging;
     bool debug_log_battery;     /* the battery log, one line a minute */
