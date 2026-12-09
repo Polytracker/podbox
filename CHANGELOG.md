@@ -14,7 +14,7 @@ can match it against the commit numbers here.
 - **This changelog**, and `master` now the line every build comes from.
   It was `master-update` until today; the old `master` (26 November, on
   the developer's code of mid-November) is kept as `master-old`.
-  (`NEWHASH`)
+  (`6f34bf0`)
 - **The disk is saved before a reload, a switch-off, a sleep or USB.**
   The player keeps some of the card's bookkeeping in memory and writes it
   out as files are closed. A reload (after the computer changes the
