@@ -21,8 +21,8 @@ can match it against the commit numbers here.
   database, or a firmware update), switching off, sleeping or plugging into
   the computer could come while a file was being written, and that
   bookkeeping was lost: the next file written could land on top of it. On
-  Joe's iPod this showed as damaged album art thumbnails that chkdsk had to
-  repair. It's now written out first, which takes a few milliseconds. With
+  an iPod Classic with an iFlash card this showed as damaged album art
+  thumbnails that chkdsk had to repair. It's now written out first, which takes a few milliseconds. With
   the Background Task Log on, each of these moments also gets a line in the
   log (`reload:`, `power:`, `sleep:`), written before it happens, and a
   reload no longer drops the log lines waiting to be written. (`0aa7db7`)
