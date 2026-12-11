@@ -32,6 +32,7 @@
 #include "system/usb_log_file.h"
 #include "system/battery_log.h"
 #include "system/hash.h"
+#include "fat_report.h"
 #include "debug_log.h"
 
 /* ---- the table ---------------------------------------------------------- */
@@ -535,6 +536,28 @@ void debug_log(enum debug_log_id id, const char *fmt, ...)
     if (len < 0)
         return;
     log_put(id, line, len, false);
+}
+
+void debug_log_take_fat_reports(void)
+{
+    struct fat_report r;
+    unsigned int dropped;
+
+    while (fat_report_take(&r, &dropped))
+    {
+        if (r.what == FAT_REPORT_READ)
+            debug_log_sync(DEBUG_LOG_TASKS,
+                           "disk: sector %lu would not read (error %ld)"
+                           " at [%ld]", r.a, r.b, r.tick);
+        else
+            debug_log_sync(DEBUG_LOG_TASKS,
+                           "disk: a file's folder entries only partly cleared"
+                           " (folder at cluster %lu, entry %ld) at [%ld]",
+                           r.a, r.b, r.tick);
+        if (dropped)
+            debug_log_sync(DEBUG_LOG_TASKS,
+                           "disk: %u more not kept", dropped);
+    }
 }
 
 void debug_log_header(enum debug_log_id id, const char *what)

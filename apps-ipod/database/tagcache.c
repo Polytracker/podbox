@@ -200,7 +200,19 @@ static bool usr_cancel(void);
 #define FLAG_SERIES(flag) ((uint32_t)(flag) >> FLAG_SERIES_SHIFT)
 
 
+#ifdef DBTOOL
+/* database_pb builds its progress line and -v output from these */
 #define DB_LOG(kind, msg) debug_log(DEBUG_LOG_TAGCACHE, kind ": %s", msg)
+#else
+/* On the player only a file the scan could not take is logged, with its
+ * path: a line for every file walked fills the log's five files in a minute,
+ * and the scan's own summary says how many were added */
+#define DB_LOG(kind, msg) \
+    do { \
+        if (!strcmp(kind, "error")) \
+            debug_log(DEBUG_LOG_TAGCACHE, "error: %s: %s", msg, path); \
+    } while (0)
+#endif
 
 /* Tag Cache thread. */
 static struct event_queue tagcache_queue SHAREDBSS_ATTR;
@@ -311,6 +323,10 @@ static struct mutex command_queue_mutex SHAREDBSS_ATTR;
 static volatile uint32_t db_generation;
 /* Set once boot has loaded the skins; the boot scan waits for it. */
 static volatile bool boot_finished;
+/* A load found a tag file that disagrees with the master: the database is
+ * rebuilt once the boot has finished, once per boot, so a library that will
+ * not load even rebuilt is not rebuilt for ever */
+static bool rebuild_owed, rebuilt_for_load;
 
 /* Tag database structures. */
 
@@ -765,8 +781,12 @@ static void set_aside(const char *name)
 
     snprintf(old, sizeof(old), "%s" TAGCACHE_OLD, name);
     remove_db_file(old);
-    if (!rename_db_file(name, old))
-        remove_db_file(name);
+    if (!db_file_exists(name) || rename_db_file(name, old))
+        return;
+    debug_log(DEBUG_LOG_TAGCACHE, "rebuild: %s not set aside, removed", name);
+    remove_db_file(name);
+    if (db_file_exists(name))
+        debug_log(DEBUG_LOG_TAGCACHE, "rebuild: %s would not go", name);
 }
 
 static void put_back(const char *name)
@@ -784,6 +804,8 @@ static void drop_old(const char *name)
 
     snprintf(old, sizeof(old), "%s" TAGCACHE_OLD, name);
     remove_db_file(old);
+    if (db_file_exists(old))
+        debug_log(DEBUG_LOG_TAGCACHE, "rebuild: %s would not go", old);
 }
 
 static void drop_new(const char *name)
@@ -6354,6 +6376,7 @@ static bool load_entry_ok(int tag, int idx_id, off_t pos, int entries)
     if (idx_id < 0 || idx_id >= entries)
     {
         logf("corrupt tagfile entry:tag=%d:idxid=%d", tag, idx_id);
+        rebuild_owed = !rebuilt_for_load;
         return false;
     }
 
@@ -6370,6 +6393,7 @@ static bool load_entry_ok(int tag, int idx_id, off_t pos, int entries)
         logf("corrupt data structures!:");
         logf("  tag_seek[%d]=%" PRId32 ":pos=%ld", tag,
              idx->tag_seek[tag], (long) pos);
+        rebuild_owed = !rebuilt_for_load;
         return false;
     }
 
@@ -7581,6 +7605,16 @@ static void tagcache_thread(void)
 
         queue_wait_w_tmo(&tagcache_queue, &ev, first_wait ? 0 : HZ);
         first_wait = false;
+        debug_log_take_fat_reports();
+
+        if (rebuild_owed && boot_finished && !usb_db_replaced)
+        {
+            debug_log(DEBUG_LOG_TAGCACHE,
+                      "load: tag file and master disagree, rebuilding");
+            rebuild_owed = false;
+            rebuilt_for_load = true;
+            queue_post(&tagcache_queue, Q_REBUILD, 0);
+        }
 
         /* A database a host replaced is not this run's: a scan of it with
          * ready clear would build it again. Only USB is answered until the
