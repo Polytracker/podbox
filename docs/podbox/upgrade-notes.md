@@ -28,3 +28,9 @@
   went back from, as a browser's Forward does; it no longer opens the
   selected link. Select opens links as before. **Page Turns**, off at first,
   makes Left and Right turn a screen of text at a time.
+- The **Database Log** no longer lists every file a scan looks at, which
+  filled its five files within a minute on a large library. It keeps the
+  database's loads, scans and rebuilds, and each file a scan could not read.
+  A database that will not load is now rebuilt by itself once the player
+  has started, where before every Music menu waited on "Building database"
+  until a restart.

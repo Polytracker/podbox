@@ -37,7 +37,9 @@ can match it against the commit numbers here.
   lines from when the player started. It now logs only files the scan
   couldn't read (with their path) and its summary lines, and a rebuild
   logs any old database file it couldn't move aside or delete.
-  (`d02a260`)
+  (`d02a260`) The Database Log's and Background Task Log's Explain text
+  and the settings guide now say what each logs, and the upgrade notes
+  mention the change. (`COMMIT`)
 
 ## 9 December 2026
 
