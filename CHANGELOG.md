@@ -11,6 +11,21 @@ can match it against the commit numbers here.
 
 ## 11 December 2026
 
+- **The PC tools no longer make the iPod redo a fifth of the library after
+  every update.** The database and art cache tools that come with PodBox
+  (`database_pb.exe`, `artcache_pb.exe`, run by Update iPod) read the time a
+  music or picture file was last changed an hour wrong for every file dated
+  in the other half of the year from now: in winter, every file last changed
+  in summer time. Measured on an iPod Classic with an iFlash card on 11
+  December: the tool marked 1,141 of 5,706 tracks as changed, every one of
+  them dated between late March and late October, and none of the rest; the
+  iPod, reading the same files, then found the same 1,141 changed again
+  after every USB session, and redid them along with a full art cache pass.
+  Each round also left the old entries behind in the database: 21,217
+  entries for 5,706 tracks by 10 December, until a rebuild cleared them.
+  The tools now read each file's time as the iPod does. The first update
+  with the new tools corrects those tracks once; after that the iPod finds
+  nothing to redo. (`COMMIT`)
 - **A database that won't load is rebuilt without a restart.** If the
   player finds that two of the database's files disagree with each other
   when it loads them, it now rebuilds the database straight away (once
