@@ -22,7 +22,7 @@ can match it against the commit numbers here.
   flash. Found on an iPod Classic with an iFlash card on 11 December: one
   rebuild of the art cache on the player lost 1,952 such changes; after the
   fix the same rebuild lost none and left the disk clean. Damage from
-  before the update needs one repair with chkdsk. (`NEWCOMMIT`)
+  before the update needs one repair with chkdsk. (`634f11e`)
 - **The Background Task Log records the disk's own recoveries** (iPod
   Classic). When a read or write to the disk fails, the player resets the
   disk and tries again a sector at a time, and if the disk won't save its
