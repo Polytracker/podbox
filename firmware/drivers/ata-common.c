@@ -114,6 +114,21 @@ static int ata_stage_rc(int rc, int stage)
     return rc * 10 - stage;
 }
 
+#ifdef ATA_VERIFY_TEST
+/* Test build: a block read back after each read-modify-write, and twice
+   when read into the cache, compared with what the driver holds */
+static unsigned char ata_verify_buf[MAX_PHYS_SECTOR_SIZE] STORAGE_ALIGN_ATTR;
+
+static int ata_verify_diff(const unsigned char *want)
+{
+    for (unsigned int i = 0; i < phys_sector_mult * log_sector_size; i++)
+        if (ata_verify_buf[i] != want[i])
+            return i;
+    return -1;
+}
+
+#endif
+
 static int cache_sector(sector_t sector)
 {
     int rc;
@@ -128,6 +143,16 @@ static int cache_sector(sector_t sector)
     /* not found: read the sector */
     sector_cache.inuse = false;
     rc = ata_transfer_sectors(sector, phys_sector_mult, sector_cache.data, false);
+#ifdef ATA_VERIFY_TEST
+    /* Test build: read it again and compare */
+    if (!rc && !ata_transfer_sectors(sector, phys_sector_mult,
+                                     ata_verify_buf, false))
+    {
+        int at = ata_verify_diff(sector_cache.data);
+        if (at >= 0)
+            fat_report3(FAT_REPORT_ATA_REREAD, sector, at, phys_sector_mult);
+    }
+#endif
     if (!rc)
     {
         sector_cache.sectornum = sector;
@@ -136,11 +161,42 @@ static int cache_sector(sector_t sector)
     return rc;
 }
 
+#ifdef ATA_VERIFY_TEST
+static int flush_current_sector(void)
+{
+    int rc = ata_transfer_sectors(sector_cache.sectornum, phys_sector_mult,
+                                  sector_cache.data, true);
+    if (rc)
+        return rc;
+    for (int tries = 0; tries < 2; tries++)
+    {
+        if (ata_transfer_sectors(sector_cache.sectornum, phys_sector_mult,
+                                 ata_verify_buf, false))
+            return 0;
+        int at = ata_verify_diff(sector_cache.data);
+        if (at < 0)
+        {
+            if (tries)
+                fat_report3(FAT_REPORT_ATA_VERIFY, sector_cache.sectornum,
+                            -1, 0);
+            return 0;
+        }
+        fat_report3(FAT_REPORT_ATA_VERIFY, sector_cache.sectornum, at,
+                    ata_verify_buf[at] | (sector_cache.data[at] << 8));
+        rc = ata_transfer_sectors(sector_cache.sectornum, phys_sector_mult,
+                                  sector_cache.data, true);
+        if (rc)
+            return rc;
+    }
+    return 0;
+}
+#else
 static inline int flush_current_sector(void)
 {
     return ata_transfer_sectors(sector_cache.sectornum, phys_sector_mult,
                                 sector_cache.data, true);
 }
+#endif
 
 int ata_read_sectors(IF_MD(int drive,)
                      sector_t start,

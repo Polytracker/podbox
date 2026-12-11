@@ -32,6 +32,9 @@ enum fat_report_what
     FAT_REPORT_ATA_RESET,   /* b = result: 0 soft reset, 1 hard, < 0 failed */
     FAT_REPORT_ATA_FLUSH,   /* b = error: the card kept powered */
     FAT_REPORT_ATA_POWER,   /* b = error from powering the card up */
+    FAT_REPORT_ATA_VERIFY,  /* test: a = block, b = first byte differing (-1:
+                               the rewrite matched), c = read | wrote << 8 */
+    FAT_REPORT_ATA_REREAD,  /* test: a = block, b = first byte differing */
 };
 
 struct fat_report

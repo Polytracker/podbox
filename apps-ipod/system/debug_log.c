@@ -585,6 +585,23 @@ void debug_log_take_fat_reports(void)
                            "disk: card would not save its cache (error %ld),"
                            " kept powered, at [%ld]", r.b, r.tick);
             break;
+        case FAT_REPORT_ATA_VERIFY:
+            if (r.b < 0)
+                debug_log_sync(DEBUG_LOG_TASKS,
+                               "disk: block %lu matched after writing again"
+                               " at [%ld]", r.a, r.tick);
+            else
+                debug_log_sync(DEBUG_LOG_TASKS,
+                               "disk: block %lu read back different from what"
+                               " was written, byte %ld (read %02lx, wrote"
+                               " %02lx) at [%ld]", r.a, r.b, r.c & 0xff,
+                               (r.c >> 8) & 0xff, r.tick);
+            break;
+        case FAT_REPORT_ATA_REREAD:
+            debug_log_sync(DEBUG_LOG_TASKS,
+                           "disk: block %lu read twice, different from byte"
+                           " %ld, at [%ld]", r.a, r.b, r.tick);
+            break;
         case FAT_REPORT_ATA_POWER:
             debug_log_sync(DEBUG_LOG_TASKS,
                            "disk: card powered off and on again to answer:"

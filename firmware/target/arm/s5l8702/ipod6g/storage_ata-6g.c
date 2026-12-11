@@ -99,6 +99,7 @@ static const bool ata_error_srst = true;
 
 static int ata_reset(void);
 
+#define ATA_VERIFY_TEST
 #include "ata-common.c"
 
 static uint16_t ata_read_cbr(uint32_t volatile* reg)
