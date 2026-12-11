@@ -38,6 +38,14 @@ enum fat_report_what
     FAT_REPORT_DIRSLOT,     /* test: a = folder cluster, b = slot, c = first
                                cluster named there xor the file's (0: the
                                slot was already free) */
+    FAT_REPORT_DC_DUP,      /* test: a = sector, b = new | other << 8 | other's
+                               flags << 16 | in map << 24 | in vol map << 25,
+                               c = caller */
+    FAT_REPORT_DC_DIRTY,    /* test: a = entry (or buffer), b = its flags (-1:
+                               not a cache buffer), c = caller */
+    FAT_REPORT_DC_RELEASE,  /* test: a = entry, b = flags, c = caller */
+    FAT_REPORT_DC_UNSAVED,  /* test: a = sector, b = entry | flags << 8 | in
+                               vol map << 16, c = caller of the commit */
     FAT_REPORT_DIRKEPT,     /* test: a = sector, b = slot in it, c = byte the
                                disk cache holds (-1: not cached) */
 };

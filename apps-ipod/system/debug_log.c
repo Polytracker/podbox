@@ -608,6 +608,33 @@ void debug_log_take_fat_reports(void)
                            " cluster %lu): it names other data (xor %lx)"
                            " at [%ld]", r.b, r.a, r.c, r.tick);
             break;
+        case FAT_REPORT_DC_DUP:
+            debug_log_sync(DEBUG_LOG_TASKS,
+                           "disk: cache holds sector %lu twice (new entry %ld,"
+                           " old %ld flags %lx, maps %ld%ld) for %08lx at [%ld]",
+                           r.a, r.b & 0xff, (r.b >> 8) & 0xff,
+                           (r.b >> 16) & 0xff, (r.b >> 24) & 1,
+                           (r.b >> 25) & 1, r.c, r.tick);
+            break;
+        case FAT_REPORT_DC_DIRTY:
+            debug_log_sync(DEBUG_LOG_TASKS,
+                           "disk: a change marked on cache entry %lx (flags"
+                           " %ld) was dropped, for %08lx at [%ld]",
+                           r.a, r.b, r.c, r.tick);
+            break;
+        case FAT_REPORT_DC_RELEASE:
+            debug_log_sync(DEBUG_LOG_TASKS,
+                           "disk: cache entry %lu handed back but not lent"
+                           " (flags %ld), by %08lx at [%ld]",
+                           r.a, r.b, r.c, r.tick);
+            break;
+        case FAT_REPORT_DC_UNSAVED:
+            debug_log_sync(DEBUG_LOG_TASKS,
+                           "disk: sector %lu still unsaved after a save (entry"
+                           " %ld flags %lx, vol map %ld), save by %08lx at"
+                           " [%ld]", r.a, r.b & 0xff, (r.b >> 8) & 0xff,
+                           (r.b >> 16) & 1, r.c, r.tick);
+            break;
         case FAT_REPORT_DIRKEPT:
             /* b: slot | entries << 8 | byte written back << 12 (0x100:
                none); c: per entry flags, map bits, index */

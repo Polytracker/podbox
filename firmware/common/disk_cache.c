@@ -24,6 +24,12 @@
 #include "disk_cache.h"
 #include "fs_defines.h"
 #include "bitarray.h"
+#if !defined(BOOTLOADER) && (CONFIG_PLATFORM & PLATFORM_NATIVE)
+#include "fat_report.h"
+/* Test build: what the cache does that could lose a change */
+#define DC_CHECK_TEST
+#define DC_CALLER ((long)__builtin_return_address(0))
+#endif
 
 /* Cache: LRU cache with separately-chained hashtable
  *
@@ -220,6 +226,20 @@ finish_setup:
 #endif
     dce->sector = sector;
 
+#ifdef DC_CHECK_TEST
+    for (unsigned int i = 0; i < DC_NUM_ENTRIES; i++)
+    {
+        struct disk_cache_entry *o = &cache_entry[i];
+        if (i != index && (o->flags & DCE_INUSE) && o->sector == sector
+            IF_MV( && o->volume == volume ))
+            fat_report3(FAT_REPORT_DC_DUP, sector,
+                        index | i << 8 | o->flags << 16
+                        | cache_map_test_bit(&CACHE_MAP_ENTRY(volume,
+                                             mapnum), i) << 24
+                        | cache_map_test_bit(&CACHE_VOL_MAP(volume), i) << 25,
+                        DC_CALLER);
+    }
+#endif
     *flagsp = 0;
     return buf;
 }
@@ -230,12 +250,21 @@ void dc_dirty_buf(void *buf)
     unsigned int index = DCIDX_FROM_BUF(buf);
 
     if (index >= DC_NUM_ENTRIES)
+    {
+#ifdef DC_CHECK_TEST
+        fat_report3(FAT_REPORT_DC_DIRTY, (unsigned long)buf, -1, DC_CALLER);
+#endif
         return;
+    }
 
     /* dirt remains, sticky until flushed */
     struct disk_cache_entry *fce = &cache_entry[index];
     if (fce->flags & DCE_INUSE)
         fce->flags |= DCE_DIRTY;
+#ifdef DC_CHECK_TEST
+    else
+        fat_report3(FAT_REPORT_DC_DIRTY, index, fce->flags, DC_CALLER);
+#endif
 }
 
 /* discard in-use cache entry by buffer */
@@ -268,6 +297,15 @@ void dc_commit_all(IF_MV_NONVOID(int volume))
             dce->flags = flags & ~DCE_DIRTY;
         }
     }
+#ifdef DC_CHECK_TEST
+    for (unsigned int i = 0; i < DC_NUM_ENTRIES; i++)
+        if (cache_entry[i].flags & DCE_DIRTY
+            IF_MV( && cache_entry[i].volume == volume ))
+            fat_report3(FAT_REPORT_DC_UNSAVED, cache_entry[i].sector,
+                        i | cache_entry[i].flags << 8
+                        | cache_map_test_bit(&CACHE_VOL_MAP(volume), i) << 16,
+                        DC_CALLER);
+#endif
 }
 
 /* discard all cache entries from the specified volume */
@@ -328,6 +366,10 @@ void dc_release_buffer(void *buf)
         dce->flags = 0;
         cache_return_lru_entry(dce);
     }
+#ifdef DC_CHECK_TEST
+    else
+        fat_report3(FAT_REPORT_DC_RELEASE, index, dce->flags, DC_CALLER);
+#endif
 
     dc_unlock_cache();
 }
