@@ -11,6 +11,18 @@ can match it against the commit numbers here.
 
 ## 11 December 2026
 
+- **The player no longer loses changes it makes to the disk.** A fault in
+  the player's disk cache, also in the Rockbox code it comes from, threw
+  away some changes to the disk's own records instead of saving them: which
+  space each file uses, and each file's name, size and folder entry. Files
+  the player deleted came back, renamed files kept their old name beside
+  the new one, files lost their size, and two files could end up sharing
+  space. It struck whatever the player was writing at the time, most often
+  the art cache thumbnails and the database, on any disk, hard drive or
+  flash. Found on an iPod Classic with an iFlash card on 11 December: one
+  rebuild of the art cache on the player lost 1,952 such changes; after the
+  fix the same rebuild lost none and left the disk clean. Damage from
+  before the update needs one repair with chkdsk. (`NEWCOMMIT`)
 - **The Background Task Log records the disk's own recoveries** (iPod
   Classic). When a read or write to the disk fails, the player resets the
   disk and tries again a sector at a time, and if the disk won't save its

@@ -34,3 +34,10 @@
   A database that will not load is now rebuilt by itself once the player
   has started, where before every Music menu waited on "Building database"
   until a restart.
+- This update fixes a fault that could lose changes the player made to the
+  disk: a file it deleted, renamed or wrote could keep its old name or size,
+  or share space with another file. Thumbnails and the database suffered
+  most. Damage made before the update stays until it is repaired: check the
+  disk once afterwards (**Install PodBox** does, with `check disk = yes`),
+  and if it finds problems, repair it with `chkdsk G: /f /x` and let
+  **Update iPod** redraw the art cache.
