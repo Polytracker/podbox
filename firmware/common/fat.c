@@ -39,6 +39,19 @@
 #ifndef BOOTLOADER
 #define FAT_CHECK_TEST /* test build only */
 #endif
+#ifdef FAT_CHECK_TEST
+/* Test build: the folder sector last cleared, and whether the disk cache
+   has written it back since, with the byte it wrote there */
+static sector_t fat_check_sector;
+static unsigned int fat_check_offset;
+static int fat_check_wrote = -1;
+int dc_test_entries(IF_MV(int volume,) sector_t sector, unsigned int out[2]);
+static void fat_check_written(sector_t sector, const void *buf)
+{
+    if (fat_check_sector && sector == fat_check_sector)
+        fat_check_wrote = ((const uint8_t *)buf)[fat_check_offset];
+}
+#endif
 /*#define LOGF_ENABLE*/
 #include "logf.h"
 
@@ -403,6 +416,9 @@ void dc_writeback_callback(IF_MV(int volume,) sector_t sector, void *buf)
     unsigned int copies = !IS_FAT_SECTOR(fat_bpb, sector) ?
                                 1 : fat_bpb->bpb_numfats;
 
+#ifdef FAT_CHECK_TEST
+    fat_check_written(sector, buf);
+#endif
     sector += fat_bpb->startsector;
 
     while (1)
@@ -2057,8 +2073,6 @@ fat_error:
 #ifdef FAT_CHECK_TEST
 /* Test build: the folder sector holding the short entry free_direntries()
    last cleared, read back from the card once the change is saved */
-static sector_t fat_check_sector;
-static unsigned int fat_check_offset;
 static uint8_t fat_check_buf[MAX_VARIABLE_LOG_SECTOR] STORAGE_ALIGN_ATTR;
 
 static void fat_check_cleared(struct bpb *fat_bpb)
@@ -2067,21 +2081,23 @@ static void fat_check_cleared(struct bpb *fat_bpb)
         return;
     sector_t sec = fat_check_sector;
     fat_check_sector = 0;
+    if (fat_check_wrote < 0)
+        fat_check_wrote = 0x100;
     if (storage_read_sectors(IF_MD(fat_bpb->drive,) sec + fat_bpb->startsector,
                              1, fat_check_buf) < 0)
         return;
     if (fat_check_buf[fat_check_offset] == 0xe5)
         return;
-    /* what the disk cache holds for it, if anything */
-    unsigned int flags;
+    /* what the disk cache holds for it: how many entries, their state,
+       and whether one was written back since the clear */
+    unsigned int st[2];
     dc_lock_cache();
-    uint8_t *c = dc_cache_probe(IF_MV(fat_bpb->volume,) sec, &flags);
-    int cached = flags ? c[fat_check_offset] : -1;
-    if (!flags)
-        dc_discard_buf(c);
+    int n = dc_test_entries(IF_MV(fat_bpb->volume,) sec, st);
     dc_unlock_cache();
-    fat_report3(FAT_REPORT_DIRKEPT, sec, fat_check_offset / DIR_ENTRY_SIZE,
-                cached);
+    fat_report3(FAT_REPORT_DIRKEPT, sec,
+                (fat_check_offset / DIR_ENTRY_SIZE) | n << 8
+                | (fat_check_wrote & 0x1ff) << 12,
+                st[0] | st[1] << 16);
 }
 #endif
 
@@ -2121,6 +2137,7 @@ static int free_direntries(struct bpb *fat_bpb, struct fat_file *file)
                 return -1;
             }
             fat_check_sector = parentstr.lastsector;
+            fat_check_wrote = -1;
             fat_check_offset = (entry % DIR_ENTRIES_PER_SECTOR) * DIR_ENTRY_SIZE;
         }
 #endif

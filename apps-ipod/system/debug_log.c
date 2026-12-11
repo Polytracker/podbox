@@ -609,13 +609,16 @@ void debug_log_take_fat_reports(void)
                            " at [%ld]", r.b, r.a, r.c, r.tick);
             break;
         case FAT_REPORT_DIRKEPT:
+            /* b: slot | entries << 8 | byte written back << 12 (0x100:
+               none); c: per entry flags, map bits, index */
             debug_log_sync(DEBUG_LOG_TASKS,
                            "disk: a cleared folder entry is still on the card"
-                           " (sector %lu, slot %ld; the cache holds %s) at"
-                           " [%ld]", r.a, r.b,
-                           r.c < 0 ? "nothing" :
-                           r.c == 0xe5 ? "it cleared" : "it still there",
-                           r.tick);
+                           " (sector %lu, slot %ld): %ld cache entries"
+                           " [%04lx %04lx], written back %s %02lx at [%ld]",
+                           r.a, r.b & 0xff, (r.b >> 8) & 0xf,
+                           r.c & 0xffff, (r.c >> 16) & 0xffff,
+                           (r.b >> 12) == 0x100 ? "never" : "as",
+                           (r.b >> 12) & 0xff, r.tick);
             break;
         case FAT_REPORT_ATA_POWER:
             debug_log_sync(DEBUG_LOG_TASKS,

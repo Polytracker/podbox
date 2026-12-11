@@ -340,3 +340,30 @@ void dc_init(void)
     for (unsigned int i = 0; i < DC_NUM_ENTRIES; i++)
         lldc_insert_last(&cache_lru, &cache_entry[i].node);
 }
+
+#if !defined(BOOTLOADER) && (CONFIG_PLATFORM & PLATFORM_NATIVE)
+/* Test build: every in-use entry holding a sector, with its flags and
+   whether the maps commit and probe go by know it (bits: 0-3 flags,
+   4 sector map, 5 volume map), for up to two; returns how many */
+int dc_test_entries(IF_MV(int volume,) sector_t sector, unsigned int out[2])
+{
+    int n = 0;
+    out[0] = out[1] = 0;
+    for (unsigned int i = 0; i < DC_NUM_ENTRIES; i++)
+    {
+        struct disk_cache_entry *dce = &cache_entry[i];
+        if (!(dce->flags & DCE_INUSE) || dce->sector != sector
+            IF_MV( || dce->volume != volume ))
+            continue;
+        if (n < 2)
+            out[n] = dce->flags
+                | cache_map_test_bit(&CACHE_MAP_ENTRY(volume,
+                                     map_sector(sector)), i) << 4
+                | cache_map_test_bit(&CACHE_VOL_MAP(volume), i) << 5
+                | i << 8;
+        n++;
+    }
+    return n;
+}
+#endif
+
