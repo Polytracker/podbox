@@ -19,7 +19,7 @@ can match it against the commit numbers here.
   failed transfer, whether the retry went through, each reset, a save that
   failed and a power cycle to get an answer. Nothing is logged while the
   disk behaves. Added to find what damages art cache thumbnails when the
-  iPod rewrites them itself. (`NEWCOMMIT`)
+  iPod rewrites them itself. (`8ab8d71`)
 - **The PC tools no longer make the iPod redo a fifth of the library after
   every update.** The database and art cache tools that come with PodBox
   (`database_pb.exe`, `artcache_pb.exe`, run by Update iPod) read the time a
