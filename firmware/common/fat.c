@@ -36,6 +36,9 @@
 #include "panic.h"
 #include "disk.h"
 #include "fat_report.h"
+#ifndef BOOTLOADER
+#define FAT_CHECK_TEST /* test build only */
+#endif
 /*#define LOGF_ENABLE*/
 #include "logf.h"
 
@@ -2051,6 +2054,37 @@ fat_error:
     return rc;
 }
 
+#ifdef FAT_CHECK_TEST
+/* Test build: the folder sector holding the short entry free_direntries()
+   last cleared, read back from the card once the change is saved */
+static sector_t fat_check_sector;
+static unsigned int fat_check_offset;
+static uint8_t fat_check_buf[MAX_VARIABLE_LOG_SECTOR] STORAGE_ALIGN_ATTR;
+
+static void fat_check_cleared(struct bpb *fat_bpb)
+{
+    if (!fat_check_sector)
+        return;
+    sector_t sec = fat_check_sector;
+    fat_check_sector = 0;
+    if (storage_read_sectors(IF_MD(fat_bpb->drive,) sec + fat_bpb->startsector,
+                             1, fat_check_buf) < 0)
+        return;
+    if (fat_check_buf[fat_check_offset] == 0xe5)
+        return;
+    /* what the disk cache holds for it, if anything */
+    unsigned int flags;
+    dc_lock_cache();
+    uint8_t *c = dc_cache_probe(IF_MV(fat_bpb->volume,) sec, &flags);
+    int cached = flags ? c[fat_check_offset] : -1;
+    if (!flags)
+        dc_discard_buf(c);
+    dc_unlock_cache();
+    fat_report3(FAT_REPORT_DIRKEPT, sec, fat_check_offset / DIR_ENTRY_SIZE,
+                cached);
+}
+#endif
+
 static int free_direntries(struct bpb *fat_bpb, struct fat_file *file)
 {
     /* open the parent directory */
@@ -2073,6 +2107,23 @@ static int free_direntries(struct bpb *fat_bpb, struct fat_file *file)
         dc_lock_cache();
 
         union raw_dirent *ent = cache_direntry(fat_bpb, &parentstr, entry);
+#ifdef FAT_CHECK_TEST
+        if (ent && entries == file->e.entries)
+        {
+            /* Test build: the short entry must name this file's data */
+            long fst = (letoh16(ent->fstclushi) << 16) | letoh16(ent->fstcluslo);
+            if (ent->name[0] == 0xe5 || ent->name[0] == 0 ||
+                (file->firstcluster && fst != file->firstcluster))
+            {
+                dc_unlock_cache();
+                fat_report3(FAT_REPORT_DIRSLOT, file->dircluster, entry,
+                            fst ^ file->firstcluster);
+                return -1;
+            }
+            fat_check_sector = parentstr.lastsector;
+            fat_check_offset = (entry % DIR_ENTRIES_PER_SECTOR) * DIR_ENTRY_SIZE;
+        }
+#endif
         if (!ent)
         {
             dc_unlock_cache();
@@ -2306,6 +2357,9 @@ int fat_remove(struct fat_file *file, enum fat_remove_op what)
     rc = 0;
 fat_error:
     cache_commit(fat_bpb);
+#ifdef FAT_CHECK_TEST
+    fat_check_cleared(fat_bpb);
+#endif
     return rc;
 }
 
@@ -2424,6 +2478,9 @@ fat_error:
         free_direntries(fat_bpb, &newfile);
 
     cache_commit(fat_bpb);
+#ifdef FAT_CHECK_TEST
+    fat_check_cleared(fat_bpb);
+#endif
     return rc;
 }
 

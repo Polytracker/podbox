@@ -602,6 +602,21 @@ void debug_log_take_fat_reports(void)
                            "disk: block %lu read twice, different from byte"
                            " %ld, at [%ld]", r.a, r.b, r.tick);
             break;
+        case FAT_REPORT_DIRSLOT:
+            debug_log_sync(DEBUG_LOG_TASKS,
+                           "disk: refused to clear folder slot %ld (folder at"
+                           " cluster %lu): it names other data (xor %lx)"
+                           " at [%ld]", r.b, r.a, r.c, r.tick);
+            break;
+        case FAT_REPORT_DIRKEPT:
+            debug_log_sync(DEBUG_LOG_TASKS,
+                           "disk: a cleared folder entry is still on the card"
+                           " (sector %lu, slot %ld; the cache holds %s) at"
+                           " [%ld]", r.a, r.b,
+                           r.c < 0 ? "nothing" :
+                           r.c == 0xe5 ? "it cleared" : "it still there",
+                           r.tick);
+            break;
         case FAT_REPORT_ATA_POWER:
             debug_log_sync(DEBUG_LOG_TASKS,
                            "disk: card powered off and on again to answer:"

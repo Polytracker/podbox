@@ -35,6 +35,11 @@ enum fat_report_what
     FAT_REPORT_ATA_VERIFY,  /* test: a = block, b = first byte differing (-1:
                                the rewrite matched), c = read | wrote << 8 */
     FAT_REPORT_ATA_REREAD,  /* test: a = block, b = first byte differing */
+    FAT_REPORT_DIRSLOT,     /* test: a = folder cluster, b = slot, c = first
+                               cluster named there xor the file's (0: the
+                               slot was already free) */
+    FAT_REPORT_DIRKEPT,     /* test: a = sector, b = slot in it, c = byte the
+                               disk cache holds (-1: not cached) */
 };
 
 struct fat_report
