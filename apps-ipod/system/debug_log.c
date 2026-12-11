@@ -545,15 +545,53 @@ void debug_log_take_fat_reports(void)
 
     while (fat_report_take(&r, &dropped))
     {
-        if (r.what == FAT_REPORT_READ)
+        switch (r.what)
+        {
+        case FAT_REPORT_READ:
             debug_log_sync(DEBUG_LOG_TASKS,
                            "disk: sector %lu would not read (error %ld)"
                            " at [%ld]", r.a, r.b, r.tick);
-        else
+            break;
+        case FAT_REPORT_DIRENTRIES:
             debug_log_sync(DEBUG_LOG_TASKS,
                            "disk: a file's folder entries only partly cleared"
                            " (folder at cluster %lu, entry %ld) at [%ld]",
                            r.a, r.b, r.tick);
+            break;
+        case FAT_REPORT_ATA_READ:
+        case FAT_REPORT_ATA_WRITE:
+            debug_log_sync(DEBUG_LOG_TASKS,
+                           "disk: card %s of %ld sectors at %lu failed"
+                           " (error %ld) at [%ld]",
+                           r.what == FAT_REPORT_ATA_WRITE ? "write" : "read",
+                           r.c, r.a, r.b, r.tick);
+            break;
+        case FAT_REPORT_ATA_RETRIED:
+            debug_log_sync(DEBUG_LOG_TASKS,
+                           "disk: retried a sector at a time from %lu: %s"
+                           " (%ld) at [%ld]", r.a,
+                           r.b ? "still failed" : "went through", r.b,
+                           r.tick);
+            break;
+        case FAT_REPORT_ATA_RESET:
+            debug_log_sync(DEBUG_LOG_TASKS,
+                           "disk: card reset: %s (%ld) at [%ld]",
+                           r.b == 0 ? "soft reset" :
+                           r.b == 1 ? "hard reset" : "failed",
+                           r.b, r.tick);
+            break;
+        case FAT_REPORT_ATA_FLUSH:
+            debug_log_sync(DEBUG_LOG_TASKS,
+                           "disk: card would not save its cache (error %ld),"
+                           " kept powered, at [%ld]", r.b, r.tick);
+            break;
+        case FAT_REPORT_ATA_POWER:
+            debug_log_sync(DEBUG_LOG_TASKS,
+                           "disk: card powered off and on again to answer:"
+                           " %s (%ld) at [%ld]",
+                           r.b ? "still no answer" : "answered", r.b, r.tick);
+            break;
+        }
         if (dropped)
             debug_log_sync(DEBUG_LOG_TASKS,
                            "disk: %u more not kept", dropped);

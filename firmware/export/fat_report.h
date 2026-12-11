@@ -25,6 +25,13 @@ enum fat_report_what
 {
     FAT_REPORT_READ,        /* a = sector, b = error */
     FAT_REPORT_DIRENTRIES,  /* a = directory's first cluster, b = entry */
+    /* The disk driver's own recoveries, which no caller sees */
+    FAT_REPORT_ATA_READ,    /* a = sector, b = error, c = sectors */
+    FAT_REPORT_ATA_WRITE,   /* a = sector, b = error, c = sectors */
+    FAT_REPORT_ATA_RETRIED, /* a = sector, b = result after retries, c = write */
+    FAT_REPORT_ATA_RESET,   /* b = result: 0 soft reset, 1 hard, < 0 failed */
+    FAT_REPORT_ATA_FLUSH,   /* b = error: the card kept powered */
+    FAT_REPORT_ATA_POWER,   /* b = error from powering the card up */
 };
 
 struct fat_report
@@ -33,6 +40,7 @@ struct fat_report
     int           what;
     unsigned long a;
     long          b;
+    long          c;
 };
 
 #if (CONFIG_PLATFORM & PLATFORM_NATIVE) || defined(HOSTED_USES_STORAGEAPI)
@@ -40,6 +48,7 @@ struct fat_report
    until the app layer takes them for a log (fat_report.c). Safe to call with
    the disk cache locked: it only stores. */
 void fat_report(int what, unsigned long a, long b);
+void fat_report3(int what, unsigned long a, long b, long c);
 /* The oldest held; with the last, how many found no room after them */
 bool fat_report_take(struct fat_report *r, unsigned int *dropped);
 #else

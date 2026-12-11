@@ -11,6 +11,15 @@ can match it against the commit numbers here.
 
 ## 11 December 2026
 
+- **The Background Task Log records the disk's own recoveries** (iPod
+  Classic). When a read or write to the disk fails, the player resets the
+  disk and tries again a sector at a time, and if the disk won't save its
+  cache before sleeping, keeps it powered and tries later. None of this was
+  recorded. Each is now a `disk:` line in the Background Task Log: the
+  failed transfer, whether the retry went through, each reset, a save that
+  failed and a power cycle to get an answer. Nothing is logged while the
+  disk behaves. Added to find what damages art cache thumbnails when the
+  iPod rewrites them itself. (`NEWCOMMIT`)
 - **The PC tools no longer make the iPod redo a fifth of the library after
   every update.** The database and art cache tools that come with PodBox
   (`database_pb.exe`, `artcache_pb.exe`, run by Update iPod) read the time a
