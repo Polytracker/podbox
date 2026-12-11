@@ -39,7 +39,7 @@ can match it against the commit numbers here.
   logs any old database file it couldn't move aside or delete.
   (`d02a260`) The Database Log's and Background Task Log's Explain text
   and the settings guide now say what each logs, and the upgrade notes
-  mention the change. (`COMMIT`)
+  mention the change. (`162b686`)
 
 ## 9 December 2026
 
