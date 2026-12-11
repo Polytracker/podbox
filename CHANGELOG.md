@@ -25,7 +25,7 @@ can match it against the commit numbers here.
   entries for 5,706 tracks by 10 December, until a rebuild cleared them.
   The tools now read each file's time as the iPod does. The first update
   with the new tools corrects those tracks once; after that the iPod finds
-  nothing to redo. (`COMMIT`)
+  nothing to redo. (`31e3f33`)
 - **A database that won't load is rebuilt without a restart.** If the
   player finds that two of the database's files disagree with each other
   when it loads them, it now rebuilds the database straight away (once
