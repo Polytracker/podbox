@@ -19,25 +19,25 @@ can match it against the commit numbers here.
   played until the player was switched off and on. Seen on an iPod Classic
   with an iFlash card on 10 December: the album file and the database's
   index came from different saves, the cause is not yet known, and the
-  rebuild took under a minute. (`COMMIT`)
+  rebuild took under a minute. (`d02a260`)
 - **A file deleted or renamed during a disk read error no longer lingers
   half-named.** Removing a file clears its long name and then its short
   name. If a read failed between the two, the file stayed on the disk
   under a short name only (such as `DATABA~9.TCD`), still taking its
   space, and the delete or rename reported a failure. The short name is
   now cleared first, so the file is gone either way; at worst a few
-  unused entries remain in the folder, which chkdsk tidies. (`COMMIT`)
+  unused entries remain in the folder, which chkdsk tidies. (`d02a260`)
 - **Disk read errors are logged.** With the Background Task Log on, a disk
   sector that fails to read, and a file name only partly cleared, each
   get a `disk:` line saying which sector or folder and when. Nothing is
-  written unless it happens. (`COMMIT`)
+  written unless it happens. (`d02a260`)
 - **The Database Log keeps only what matters.** It used to write two lines
   for every file a scan looked at, which on a library of about 15,000
   files filled all five log files in about a minute and pushed out the
   lines from when the player started. It now logs only files the scan
   couldn't read (with their path) and its summary lines, and a rebuild
   logs any old database file it couldn't move aside or delete.
-  (`COMMIT`)
+  (`d02a260`)
 
 ## 9 December 2026
 
