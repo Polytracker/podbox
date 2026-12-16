@@ -19,6 +19,15 @@ can match it against the commit numbers here.
   a restart. The player now writes at most 32 of these lines at a time and
   the rest a second later. Only with the Background Task Log on, and only
   on a disk that is failing. Fix by the developer, on the pull request.
+- **On a failing disk, the player stops trying to log its own failures.**
+  With the Background Task Log on, each `disk:` line is written straight to
+  the disk; on a disk whose writes fail, every attempt waits out the
+  player's own retries and adds more lines to write, so the database's work
+  still crawled with at most 32 a time. The player now stops at the first
+  line it can't write and tries again a second later, so a failing disk
+  costs at most one failed log write a second. Those lines couldn't have
+  reached the disk anyway. Nothing changes while the disk works.
+  (`0097d4c`)
   (`240cf6f`)
 
 ## 11 December 2026
