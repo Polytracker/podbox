@@ -9,6 +9,18 @@ The builds are made from this repository's `master`: the developer's
 top. The commit a build was made from is part of its version string, so you
 can match it against the commit numbers here.
 
+## 16 December 2026
+
+- **A failing disk no longer stalls the database with the Background Task
+  Log on.** Each `disk:` line is written to the disk at once. On a disk
+  that is failing, that write fails too, and the failure adds more `disk:`
+  lines than were just written, so the player kept writing them and never
+  got back to the database's own work: the library stopped updating until
+  a restart. The player now writes at most 32 of these lines at a time and
+  the rest a second later. Only with the Background Task Log on, and only
+  on a disk that is failing. Fix by the developer, on the pull request.
+  (`240cf6f`)
+
 ## 11 December 2026
 
 - **The player no longer loses changes it makes to the disk.** A fault in
