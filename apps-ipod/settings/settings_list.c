@@ -2816,9 +2816,10 @@ const struct settings_list settings[] = {
     CHOICE_SETTING(F_THEMESETTING|F_THEMERESET, album_covers_background,
                   LANG_CAROUSEL_BACKGROUND,
                   1, "album covers background",
-                  "foreground,background,custom", NULL, 3,
+                  "foreground,background,custom,blurred", NULL, 4,
                   ID2P(LANG_FOREGROUND_COLOR), ID2P(LANG_BACKGROUND_COLOR),
-                  ID2P(LANG_CAROUSEL_BG_CUSTOM)),
+                  ID2P(LANG_CAROUSEL_BG_CUSTOM),
+                  ID2P(LANG_CAROUSEL_BG_BLURRED)),
 #endif
     /* Set by the Custom Colour row in album_covers_settings.c. */
     {F_T_INT|F_RGB|F_THEMESETTING, &global_settings.album_covers_custom_color,

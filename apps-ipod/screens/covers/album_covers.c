@@ -695,6 +695,7 @@ static void draw_album_text(void)
         if (album_changed)
             set_scroll_line(artist_line, PF_SCROLL_ARTIST);
         artisttxt_x = get_scroll_line_offset(PF_SCROLL_ARTIST);
+        lcd_set_foreground(pf_fg2_color);
         lcd_putsxy(artisttxt_x, cap.y2, artist_line);
         /* render_all_slides(), the FPS overlay and the rest assume pf_vp's
          * font is the real UI font: screens[SCREEN_MAIN].getuifont(), not the
@@ -812,6 +813,8 @@ static int album_on_menu(void)
     int old_cache_ver  = pf_cfg.cache_version;
     bool old_statusbar = global_settings.album_covers_statusbar;
     int old_reflection = global_settings.album_covers_reflection;
+    bool old_blurred   = global_settings.album_covers_background
+                            == CAROUSEL_BG_BLURRED;
     int old_filter[CAROUSEL_FILTER_SLOTS];
     char old_chain[CAROUSEL_FILTER_MAX];
 
@@ -824,12 +827,15 @@ static int album_on_menu(void)
 
     /* A caption-layout change, a status-bar change or a reflection change
      * needs a full rebuild -- init() recomputes the text margin and the
-     * viewport. So does a cache_version change, a cache rebuild requested
-     * through album_covers_task, after which init() regenerates the index. */
+     * viewport, and gives Blurred Art its memory. So does a cache_version
+     * change, a cache rebuild requested through album_covers_task, after which
+     * init() regenerates the index. */
     if (pf_cfg.cache_version != old_cache_ver
         || global_settings.album_covers_show_album_name != old_show_name
         || global_settings.album_covers_statusbar != old_statusbar
-        || global_settings.album_covers_reflection != old_reflection)
+        || global_settings.album_covers_reflection != old_reflection
+        || (global_settings.album_covers_background == CAROUSEL_BG_BLURRED)
+           != old_blurred)
     {
         if (!reinit())
             return GO_TO_PREVIOUS;

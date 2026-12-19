@@ -1185,11 +1185,14 @@ Whether the album name is drawn over the covers, and where.
 Shows the release year in the caption, before or after the album's name.
 
 [album covers background]
-Which colour fills the screen behind the covers: one of the theme's, which
-follows Dynamic Colours, or Custom, a colour of your own that stays put.
+What fills the screen behind the covers: one of the theme's colours, which
+follow Dynamic Colours; Custom, a colour of your own that stays put; or Blurred
+Art, the playing album's cover blurred, or the last one played.
 
 Choosing Custom opens a colour picker; Custom Colour below it changes the colour
-later. The captions turn black or white to read on it.
+later. The captions turn black or white to read on it. Blurred Art shows the
+Background Colour when there is no cover to blur, or a very large library leaves
+no memory for it.
 
 [album covers statusbar]
 Draws the status bar over the carousel. Off gives the covers the whole screen.

@@ -166,10 +166,20 @@ const struct button_mapping *pf_contexts[] =
 
 static pix_t pf_bg_color;     /* theme background, replaces G_BRIGHT(0) */
 pix_t pf_fg_color;     /* theme foreground, replaces G_BRIGHT(255) */
+pix_t pf_fg2_color;    /* the caption's second line, the artist */
 
 /* Pre-extracted RGB565 channel masks for fade_color() performance */
 static unsigned int pf_bg_rb;  /* pf_bg_color & 0xf81f */
 static unsigned int pf_bg_g;   /* pf_bg_color & 0x7e0 */
+
+/* Background > Blurred Art: see pf_backdrop_make() */
+static pix_t *pf_backdrop_px;       /* viewport row 0 first, or NULL */
+static unsigned int pf_backdrop_hash;   /* the cover it was made from, or tried */
+static bool pf_backdrop_made;       /* it holds a picture */
+static bool pf_backdrop_changed;    /* the next frame repaints the lot */
+static pix_t pf_backdrop_text2;     /* pf_fg2_color over it */
+
+static bool pf_backdrop_update(void);
 
 static void pf_update_dynamic_colors(void)
 {
@@ -194,6 +204,17 @@ static void pf_update_dynamic_colors(void)
     }
     pf_bg_rb = pf_bg_color & 0xf81f;
     pf_bg_g  = pf_bg_color & 0x7e0;
+    pf_fg2_color = pf_fg_color;
+
+    /* Over the art the captions take Scrim's list colours, and fades go to
+     * black, which is what the art has been darkened towards. */
+    if (pf_backdrop_update())
+    {
+        pf_fg_color = (pix_t)LCD_RGBPACK(255, 255, 255);
+        pf_fg2_color = pf_backdrop_text2;
+        pf_bg_rb = 0;
+        pf_bg_g = 0;
+    }
 }
 
 /* for fixed-point arithmetic, we need minimum 32-bit long
@@ -2368,6 +2389,151 @@ static inline pix_t fade_color(pix_t c, unsigned int fa, unsigned int frb,
  * then be incremented by (z + zo) and sin(r) respectively.
  */
 
+/* --- Blurred Art ----------------------------------------------------------
+ * The playing album's cover, blurred and darkened as Scrim draws it behind its
+ * menus, made once per album into a picture the size of the viewport. A frame
+ * copies its background rows from it instead of filling them.
+ *
+ * It lives in the app buffer beside the slides, so nothing is taken from
+ * playback. It is made from the cover's carousel thumbnail: the blur shrinks
+ * any source to a quarter of the screen's width first, so a larger one shows
+ * no difference. */
+#define PF_BLUR_CHAIN "blur12+scrim:ffffff+dither"
+#define PF_BLUR_WASH  51            /* Scrim's dominant<40 wash, 3/15 */
+/* Covers the cache has to keep room for before the picture is given any: what
+ * the screen shows at once. A library too large for both goes without. */
+#define PF_BACKDROP_MIN_SLIDES 9
+
+/* Claims the picture's rows from what is left of the app buffer. */
+static void pf_backdrop_reserve(size_t slide_max)
+{
+    size_t size = ALIGN_UP((size_t)pf_height * LCD_WIDTH * sizeof(pix_t),
+                           sizeof(long));
+
+    pf_backdrop_px = NULL;
+    pf_backdrop_hash = 0;
+    pf_backdrop_made = false;
+    if (global_settings.album_covers_background != CAROUSEL_BG_BLURRED
+        || carousel_idx.buf_sz < size + PF_BACKDROP_MIN_SLIDES * slide_max)
+        return;
+
+    pf_backdrop_px = (pix_t *)carousel_idx.buf;
+    carousel_idx.buf += size;
+    carousel_idx.buf_sz -= size;
+}
+
+/* Reads a cover's thumbnail into `px` as rows; its edge, or 0 for none. */
+static int pf_backdrop_read(unsigned int hash, pix_t *px, size_t size)
+{
+    char path[MAX_PATH];
+    struct art_cache_header hdr;
+    int idx = art_cache_size_index("coverflow");
+    int dim = idx >= 0 ? art_cache_size_dim(idx) : 0;
+    ssize_t bytes = (ssize_t)dim * dim * sizeof(pix_t);
+    bool got;
+    int fd;
+
+    if (dim <= 0 || (size_t)bytes > size)
+        return 0;
+    art_cache_thumb_path(hash, idx, path, sizeof(path));
+    fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return 0;
+    got = read(fd, &hdr, sizeof(hdr)) == (ssize_t)sizeof(hdr)
+          && hdr.magic == ART_CACHE_MAGIC
+          && hdr.version == ART_CACHE_FORMAT_VERSION
+          && hdr.width == dim && hdr.height == dim
+          && read(fd, px, bytes) == bytes;
+    close(fd);
+    if (!got)
+        return 0;
+
+    if (hdr.layout == AA_COLUMNS)
+        for (int y = 1; y < dim; y++)
+            for (int x = 0; x < y; x++)
+            {
+                pix_t t = px[y * dim + x];
+                px[y * dim + x] = px[x * dim + y];
+                px[x * dim + y] = t;
+            }
+    return dim;
+}
+
+static bool pf_backdrop_make(unsigned int hash)
+{
+    static struct img_filter f;
+    struct img_levels lv;
+    struct img_render_job job;
+    pix_t *px = pf_backdrop_px;
+    size_t count = (size_t)pf_height * LCD_WIDTH;
+    /* Scrim's art is a square the screen's width, centred on its height */
+    int top = pf_vp_y + (LCD_WIDTH - LCD_HEIGHT) / 2;
+    unsigned int dominant, vivid, wash = LCD_RGBPACK(0, 0, 0);
+    int dim;
+
+    if (!img_filter_compile(PF_BLUR_CHAIN, IMG_CLASSES_ALL, &f))
+        return false;
+    dim = pf_backdrop_read(hash, px, count * sizeof(pix_t));
+    if (!dim)
+        return false;
+
+    img_filter_measure((const fb_data *)px, dim, dim, &lv);
+    img_filter_adapt(&f, &lv, 255);
+    /* The start is done with the thumbnail, so the rows go over it; they begin
+     * at the viewport's first. */
+    if (!img_filter_render_start(&job, LCD_WIDTH, LCD_WIDTH,
+                                 (const fb_data *)px, dim, dim, &f))
+        return false;
+    job.y = top;
+    if (img_filter_render_band(&job, (fb_data *)px - (size_t)top * LCD_WIDTH,
+                               LCD_WIDTH, LCD_WIDTH, pf_height, &f) < 0)
+        return false;
+
+    pf_backdrop_text2 = (pix_t)LCD_RGBPACK(0xbd, 0xbd, 0xbd);
+    if (global_settings.dynamic_colors
+        && dynamic_colors_palette_of(hash, &dominant, &vivid))
+    {
+        wash = color_tone_bound(dominant, 40, -1);
+        pf_backdrop_text2 = (pix_t)color_tone_bound(vivid, 85, 1);
+    }
+    for (size_t i = 0; i < count; i++)
+        px[i] = (pix_t)color_blend(px[i], wash, PF_BLUR_WASH);
+    return true;
+}
+
+/* The cover to blur: the playing track's, else the last one played. */
+static unsigned int pf_backdrop_key(void)
+{
+    static char path[MAX_PATH];
+    static unsigned int key;
+    const struct mp3entry *id3 = audio_current_track();
+
+    if (id3 && id3->path[0] && strcmp(path, id3->path))
+    {
+        strmemccpy(path, id3->path, sizeof(path));
+        key = art_cache_track_key(path);
+    }
+    return key ? key : global_status.resume_art_hash;
+}
+
+/* Keeps the picture to the album playing, and says whether there is one. A
+ * cover with no thumbnail is tried once. */
+static bool pf_backdrop_update(void)
+{
+    unsigned int hash;
+
+    if (!pf_backdrop_px)
+        return false;
+    hash = pf_backdrop_key();
+    if (hash != pf_backdrop_hash)
+    {
+        pf_backdrop_hash = hash;
+        pf_backdrop_made = hash && pf_backdrop_make(hash);
+        pf_backdrop_changed = true;
+    }
+    return pf_backdrop_made;
+}
+
 /* Clear `h` rows starting `y` rows down this screen's viewport -- never the
  * status bar, which belongs to the theme. Uses screen->clear_viewport(), which
  * fills with bg_pattern, unlike lcd_fillrect(DRMODE_SOLID) which fills with
@@ -2383,6 +2549,14 @@ static void pf_clear_band(int y, int h)
 
     if (h <= 0)
         return;
+
+    if (pf_backdrop_px && pf_backdrop_made)
+    {
+        memcpy(LCD_BUF + (pf_vp_y + y) * BUFFER_WIDTH,
+               pf_backdrop_px + y * LCD_WIDTH,
+               (size_t)h * LCD_WIDTH * sizeof(pix_t));
+        return;
+    }
 
     band_vp = pf_vp;
     band_vp.y = pf_vp.y + y;
@@ -2608,6 +2782,20 @@ static void NO_INLINE draw_run_reflect(struct pf_col *k, int step,
     unsigned int p = k->p;
     const int dp = k->dp;
 
+    if (pf_backdrop_px && pf_backdrop_made)
+    {
+        /* Into the art behind it, already in the buffer, not one colour */
+        for (int n = k->n; n > 0; n--)
+        {
+            unsigned int row = p >> PFREAL_SHIFT;
+            unsigned int a = t[row - base].a, na = 0x100 - a, bg = *pixel;
+
+            *pixel = fade_color(src[row], a, (bg & 0xf81f) * na,
+                                (bg & 0x7e0) * na);
+            p += dp; pixel += step;
+        }
+        return;
+    }
     for (int n = k->n; n > 0; n--)
     {
         unsigned int row = p >> PFREAL_SHIFT;
@@ -4008,6 +4196,7 @@ static void cleanup(void)
         pf_boosted = false;
     }
     end_pf_thread();
+    pf_backdrop_px = NULL;      /* goes back with the app buffer */
 
     /* Nothing to free: carousel_idx.buf points into the shared app buffer (see
      * init()), not a buflib handle. But that buffer was claimed for this
@@ -4269,6 +4458,9 @@ static bool init(void)
 
     carousel_idx.buf += placeholder_sz;
     carousel_idx.buf_sz -= placeholder_sz;
+
+    pf_backdrop_reserve(slide_max);
+    pf_update_dynamic_colors();     /* the captions' colours over it */
 
     pf_cover_size_idx = art_cache_size_index("coverflow");
 
@@ -4762,9 +4954,11 @@ static int album_covers_loop(void)
 
             pf_update_dynamic_colors();
             /* A fade repaints the ground itself, so every row of the viewport
-             * comes out different whether anything was drawn on it or not. */
-            if (pf_bg_color != last_bg)
+             * comes out different whether anything was drawn on it or not. So
+             * does a new album's blurred art. */
+            if (pf_bg_color != last_bg || pf_backdrop_changed)
             {
+                pf_backdrop_changed = false;
                 last_bg = pf_bg_color;
                 full_repaint_owed = true;
             }

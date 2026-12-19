@@ -32960,3 +32960,17 @@
     *: "Missing tracks removed"
   </voice>
 </phrase>
+<phrase>
+  id: LANG_CAROUSEL_BG_BLURRED
+  desc: in Carousel settings: Carousel Background choice, the playing album's art blurred
+  user: core
+  <source>
+    *: "Blurred Art"
+  </source>
+  <dest>
+    *: "Blurred Art"
+  </dest>
+  <voice>
+    *: "Blurred Art"
+  </voice>
+</phrase>

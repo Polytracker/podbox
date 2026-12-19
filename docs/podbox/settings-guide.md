@@ -572,7 +572,7 @@ Also reached as **Appearance** under `Settings > Playback > Now Playing Screen`.
 |---|---|---|---|
 | Show Album Title | Whether the album name is drawn over the covers, and where. | Show Album and Artist at the Bottom |  |
 | Show Year in Album Title | Shows the release year in the caption, before or after the album's name. | No |  |
-| Background | Which colour fills the screen behind the covers: one of the theme's, which follows Dynamic Colours, or Custom, a colour of your own that stays put. Choosing Custom opens a colour picker; Custom Colour below it changes the colour later. The captions turn black or white to read on it. | Background Colour |  |
+| Background | What fills the screen behind the covers: one of the theme's colours, which follow Dynamic Colours; Custom, a colour of your own that stays put; or Blurred Art, the playing album's cover blurred, or the last one played. Choosing Custom opens a colour picker; Custom Colour below it changes the colour later. The captions turn black or white to read on it. Blurred Art shows the Background Colour when there is no cover to blur, or a very large library leaves no memory for it. | Background Colour |  |
 | Custom Colour | The colour behind the carousel's covers while Background is Custom. Dynamic Colours leave it alone, and the captions turn black or white to read on it. | 000000 |  |
 | Status Bar | Draws the status bar over the carousel. Off gives the covers the whole screen. | No |  |
 | Reflection | Mirrors the foot of each cover beneath it, fading into the background, and moves the covers up to make room. Tall is deeper; each step costs the carousel a little speed while scrolling. | Short |  |
