@@ -318,15 +318,13 @@ static int palette_dim(void)
     return (dim > 0 && dim <= PALETTE_MAX_DIM) ? dim : 0;
 }
 
-/* Read one folder's cached thumbnail and work out its palette. False means
- * there is none to read: no database yet, a folder the caching pass has not
- * reached, or one with no art at all. */
-static bool read_folder_palette(unsigned int hash, int dim,
-                                struct found_palette *out)
+/* Read one folder's cached thumbnail into palette_px, column by column as it
+ * is stored. False means there is none to read: no database yet, a folder the
+ * caching pass has not reached, or one with no art at all. */
+static bool read_folder_art(unsigned int hash, int dim)
 {
     static char aat[MAX_PATH];         /* only the UI thread reads */
     struct art_cache_header hdr;
-    struct bitmap bmp;
     size_t bytes;
     bool got = false;
     int fd;
@@ -343,24 +341,33 @@ static bool read_folder_palette(unsigned int hash, int dim,
     if (fd >= 0)
     {
         bytes = (size_t)dim * dim * sizeof(fb_data);
-        if (read(fd, &hdr, sizeof(hdr)) == (ssize_t)sizeof(hdr) &&
-            hdr.magic == ART_CACHE_MAGIC &&
-            hdr.version == ART_CACHE_FORMAT_VERSION &&
-            hdr.width == dim && hdr.height == dim &&
-            read(fd, palette_px, bytes) == (ssize_t)bytes)
-        {
-            /* Pixel order is not checked because a histogram does not care:
-             * this size is stored column-major for the carousel, and every
-             * pixel is counted whichever way round they sit. */
-            bmp.width = dim;
-            bmp.height = dim;
-            bmp.format = FORMAT_NATIVE;
-            bmp.data = (unsigned char *)palette_px;
-            got = palette_extract(&bmp, out);
-        }
+        got = read(fd, &hdr, sizeof(hdr)) == (ssize_t)sizeof(hdr) &&
+              hdr.magic == ART_CACHE_MAGIC &&
+              hdr.version == ART_CACHE_FORMAT_VERSION &&
+              hdr.width == dim && hdr.height == dim &&
+              read(fd, palette_px, bytes) == (ssize_t)bytes;
         close(fd);
     }
     return got;
+}
+
+/* Work out a folder's palette from its cached thumbnail */
+static bool read_folder_palette(unsigned int hash, int dim,
+                                struct found_palette *out)
+{
+    struct bitmap bmp;
+
+    if (!read_folder_art(hash, dim))
+        return false;
+
+    /* Pixel order is not checked because a histogram does not care: this size
+     * is stored column-major for the carousel, and every pixel is counted
+     * whichever way round they sit. */
+    bmp.width = dim;
+    bmp.height = dim;
+    bmp.format = FORMAT_NATIVE;
+    bmp.data = (unsigned char *)palette_px;
+    return palette_extract(&bmp, out);
 }
 
 /* One folder's palette: the art cache's, else from its thumbnail on disk,
@@ -598,6 +605,52 @@ unsigned skin_albumart_gen(int handle)
     return 0;
 }
 
+/* The resume point's cached thumbnail, row-major, so a blurring %Cl has a
+ * picture before any art is buffered. Held from boot until a track brings art
+ * or turns out to have none, and only the UI thread touches it. A render from
+ * it carries handle 0, which buflib never issues. */
+static int seed_art = -1;
+static int seed_dim;
+
+/* A render from the seed is stamped with this as its generation (a handle's
+ * own count is never all ones), so it is told apart from a skin's buffer that
+ * has never been rendered, which also reads handle 0. */
+#define SEED_GEN 0xffffffffu
+
+bool skin_albumart_seeded(const struct skin_albumart *aa)
+{
+    return seed_art > 0 && aa->filter_handle > 0 && aa->filtered_art == 0
+           && aa->filtered_gen == SEED_GEN;
+}
+
+static void seed_load(unsigned int hash, int dim)
+{
+    const fb_data *src = palette_px;
+    fb_data *dst;
+
+    if (!read_folder_art(hash, dim))
+        return;
+
+    seed_art = core_alloc((size_t)dim * dim * sizeof(fb_data));
+    if (seed_art <= 0)
+    {
+        seed_art = -1;
+        return;
+    }
+    seed_dim = dim;
+    dst = core_get_data(seed_art);
+    for (int x = 0; x < dim; x++)
+        for (int y = 0; y < dim; y++)
+            dst[y * dim + x] = *src++;
+}
+
+/* Renders made from the seed stop being drawn with it */
+static void seed_drop(void)
+{
+    if (seed_art > 0)
+        seed_art = core_free(seed_art);
+}
+
 static bool art_filtered(int handle)
 {
     if (handle <= 0)
@@ -761,10 +814,28 @@ void skin_albumart_filter(int aa_slot, struct skin_albumart *aa)
         return;
 
     handle = playback_current_aa_hid(aa_slot);
-    if (handle < 0)
+    if (handle < 0 && !(resizes && seed_art > 0))
         return;                                  /* not buffered yet */
+    if (handle >= 0)
+        seed_drop();
 
     filter_note_avoid(aa, resizes);
+
+    if (handle < 0)
+    {
+        if (skin_albumart_seeded(aa))
+            return;                              /* seed already rendered */
+        core_pin(seed_art);
+        bmp = &(struct bitmap){ .width = seed_dim, .height = seed_dim,
+                                .format = FORMAT_NATIVE,
+                                .data = core_get_data(seed_art) };
+        filter_adapt(aa, bmp);
+        render_filtered(aa, 0, bmp);
+        if (aa->filter_handle > 0)
+            aa->filtered_gen = SEED_GEN;
+        core_unpin(seed_art);
+        return;
+    }
 
     if (resizes ? (aa->filtered_art == handle
                    && aa->filtered_gen == skin_albumart_gen(handle))
@@ -1013,6 +1084,10 @@ void dynamic_colors_seed_resume(void)
     if (!palette_from_folder(global_status.resume_art_hash, dim))
         return;
 
+    /* Read again here: the palette usually comes from the art cache's table,
+     * with no thumbnail opened. */
+    seed_load(global_status.resume_art_hash, dim);
+
     cache.needs_full_update = false;
     cache.needs_screen_clear = false;
     cache.change_tick = current_tick - AA_SETTLE_TICKS;
@@ -1086,6 +1161,10 @@ void dynamic_colors_check_extraction(int aa_slot)
      * slot" test here any more. */
     if (palette_from_cache())
     {
+        /* The track's art has settled, so the boot picture is done with, even
+         * in a skin with no blurring %Cl to notice. */
+        if (audio_status() & AUDIO_STATUS_PLAY)
+            seed_drop();
         needs_extraction = false;
         return;
     }
@@ -1127,6 +1206,7 @@ void dynamic_colors_check_extraction(int aa_slot)
         if (elapsed > NO_ART_TIMEOUT)
         {
             /* No art for this track — fade to defaults */
+            seed_drop();
             if (cache.valid)
                 apply_colors(cache.theme_fg, cache.theme_bg, true);
             needs_extraction = false;

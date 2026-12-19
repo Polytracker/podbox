@@ -825,6 +825,8 @@ static bool do_non_text_tags(struct gui_wps *gwps, struct skin_draw_info *info,
                 if (aa)
                 {
                     aa->draw_handle = playback_current_aa_hid(aa->slot);
+                    if (aa->draw_handle < 0 && skin_albumart_seeded(aa))
+                        aa->draw_handle = 0;
                     aa->draw_win = PTRTOSKINOFFSET(skin_buffer, ad);
                 }
             }
@@ -2089,6 +2091,7 @@ static uint32_t vb_key(struct gui_wps *gwps, struct skin_element *viewport,
         VB_MIX(handle);
         VB_MIX(handle >= 0 ? skin_albumart_gen(handle) : 0);
         VB_MIX(aa->filtered_art); VB_MIX(aa->filtered_gen);
+        VB_MIX(skin_albumart_seeded(aa));
         VB_MIX(aa->filtered_width); VB_MIX(aa->filtered_height);
     }
     if (vb_unhashable)
