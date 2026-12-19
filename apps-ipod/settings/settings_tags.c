@@ -328,6 +328,7 @@ static const struct tag_row tag_rows[] = {
 { "album covers center margin",   TAG_ADVANCED|TAG_APPEARANCE|TAG_THEMEAUTHOR, "carousel 3d" },
 { "album covers slide tuck",      TAG_ADVANCED|TAG_APPEARANCE|TAG_THEMEAUTHOR, "carousel 3d" },
 { "album covers parallel slides", TAG_ADVANCED|TAG_APPEARANCE|TAG_THEMEAUTHOR, "carousel 3d" },
+{ "album covers smooth edges",    TAG_APPEARANCE,                "carousel 3d antialias jagged" },
 { "album covers transition speed",TAG_ADVANCED|TAG_APPEARANCE|TAG_THEMEAUTHOR, "carousel 3d speed" },
 { "album covers pile fade",       TAG_ADVANCED|TAG_APPEARANCE|TAG_THEMEAUTHOR, "carousel flat" },
 { "album covers pile offset",     TAG_ADVANCED|TAG_APPEARANCE|TAG_THEMEAUTHOR, "carousel flat" },

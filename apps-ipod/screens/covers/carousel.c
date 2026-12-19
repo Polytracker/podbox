@@ -2510,6 +2510,9 @@ struct pf_col
     int p;              /* source row, fixed point */
     int dp;             /* step in p per row: -dy upward, +dy downward */
     int n;              /* rows left to write */
+    int edge_n;         /* rows at the cover's end blended by coverage */
+    int edge;           /* the first of them's coverage, out of 256 */
+    int edge_d;         /* and how much less each one after has */
 };
 
 /* `n` pixels of one column, from where it left off, `step` apart in the
@@ -2565,6 +2568,40 @@ static void NO_INLINE draw_run_faded(struct pf_col *k, int n, int step,
     k->px = pixel;
 }
 
+/* `a` and `b` mixed, `wb` of `b` out of 256, a multiple of four for the
+ * reason fade_color() gives. */
+static inline pix_t mix_color(pix_t a, pix_t b, unsigned int wb)
+{
+    unsigned int wa = 256 - wb, result;
+
+    result  = ((a & 0xf81f) * wa + (b & 0xf81f) * wb) & 0xf81f00;
+    result |= ((a & 0x7e0)  * wa + (b & 0x7e0)  * wb) & 0x7e000;
+    return result >> 8;
+}
+
+/* A column's last rows, at the cover's end: the cover's pixel over whatever
+ * is already there, by how much of the row the cover covers, spread over
+ * Smooth Edges rows. This is what smooths the steps along the top and bottom
+ * of an angled cover. */
+static void draw_edges(struct pf_col *k, int step, const struct pf_fade *f)
+{
+    int a = k->edge;
+
+    for (; k->edge_n > 0; k->edge_n--)
+    {
+        unsigned int p = MAX(k->p, 0);
+        pix_t c = k->src[p >> PFREAL_SHIFT];
+
+        if (f)
+            c = fade_color(c, f->a, f->rb, f->g);
+        if (a > 0)
+            *k->px = mix_color(*k->px, c, a & ~3);
+        a -= k->edge_d;
+        k->p += k->dp;
+        k->px += step;
+    }
+}
+
 /* Draw one half, upper or lower, of a tile's columns a band at a time. `step`
  * is the framebuffer stride in the half's direction; `f` is NULL for an opaque
  * slide. Returns the pixels written. */
@@ -2583,7 +2620,11 @@ static int draw_tile_half(struct pf_col *cols, int ncols, int step,
             int n = MIN(k->n, PF_TILE_ROWS);
 
             if (n <= 0)
+            {
+                if (k->edge_n)
+                    draw_edges(k, step, f);
                 continue;
+            }
             k->n -= n;
             more |= (k->n > 0);
             total += n;
@@ -2591,6 +2632,8 @@ static int draw_tile_half(struct pf_col *cols, int ncols, int step,
                 draw_run_faded(k, n, step, f);
             else
                 draw_run(k, n, step);
+            if (k->n == 0 && k->edge_n)
+                draw_edges(k, step, f);
         }
     }
     return total;
@@ -2648,6 +2691,23 @@ static void draw_tile(struct pf_col *up, struct pf_col *lo,
 #endif
 }
 
+/* Sets column half `k` to draw its rows up to where the cover's edge lies
+ * `e` rows out (in 256ths) as usual, and the ones within `w` rows of it,
+ * up to `last` rows in all, blended by coverage instead. */
+static void pf_edge_rows(struct pf_col *k, int e, int last, int w)
+{
+    int first = MAX(((e - (w << 8)) >> 8) + 1, 0);
+
+    if (first >= last || first > k->n)
+        return;
+    k->edge = (e - (first << 8)) / w;
+    if (k->edge >= 252 && first + 1 >= last)
+        return;
+    k->edge_d = 256 / w;
+    k->edge_n = last - first;
+    k->n = first;
+}
+
 /* Draw only columns in [x_from, x_to). The projection's state is carried
  * forward a column at a time, so the walk starts at the slide's left edge and
  * jumps the hidden columns before x_from rather than stepping through them. */
@@ -2665,6 +2725,7 @@ static void render_slide_clipped(struct slide_data *slide, const int alpha,
     if (x_from >= x_to)
         return;
     pix_t *src = (pix_t*)(sizeof(struct dim) + (char *)bmp);
+    const int smooth = global_settings.album_covers_smooth_edges;
 
     const int sw = bmp->width;
     const int sh = bmp->height;
@@ -2835,6 +2896,24 @@ static void render_slide_clipped(struct slide_data *slide, const int alpha,
             r->p = q;
             r->dp = -dy;
             r->n = MIN(n, rem);
+        }
+
+        /* Smooth Edges: where the cover ends (not the screen), the edge
+         * lies `e` rows out from the middle, in 256ths: above, the row past
+         * the last drawn one is partly covered; below, the last drawn one
+         * is. The rows within `smooth` of it are blended by how far inside
+         * the edge they are. */
+        u->edge_n = l->edge_n = 0;
+        if (smooth && perspective)
+        {
+            if (u->n > 0 && plim == 0)
+                pf_edge_rows(u, (u->n << 8) + div_by_recip(
+                    (p_start_upper - (u->n - 1) * dy) << 8, dy, recip),
+                    MIN(u->n + 1, half_height), smooth);
+            if (l->n > 0 && plo == sh * PFREAL_ONE)
+                pf_edge_rows(l, ((l->n - 1) << 8) + div_by_recip(
+                    (plo - p_start_lower - (l->n - 1) * dy) << 8, dy, recip),
+                    l->n, smooth);
         }
 
         /* A tile ends where a cache line does, not after PF_TILE_W columns

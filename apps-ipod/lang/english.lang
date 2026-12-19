@@ -32960,3 +32960,17 @@
     *: "Missing tracks removed"
   </voice>
 </phrase>
+<phrase>
+  id: LANG_CAROUSEL_SMOOTH_EDGES
+  desc: in Carousel settings: smooth the stepped top and bottom edges of the angled covers
+  user: core
+  <source>
+    *: "3D Smooth Edges"
+  </source>
+  <dest>
+    *: "3D Smooth Edges"
+  </dest>
+  <voice>
+    *: "3D Smooth Edges"
+  </voice>
+</phrase>

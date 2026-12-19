@@ -2503,6 +2503,11 @@ const struct settings_list settings[] = {
                 NULL, NULL, NULL),
     OFFON_SETTING(F_THEMESETTING, album_covers_parallel_slides, LANG_SPACING, true,
                   "album covers parallel slides", NULL),
+    /* Rows blended along an angled cover's top and bottom edges */
+    INT_SETTING(F_THEMESETTING, album_covers_smooth_edges,
+                LANG_CAROUSEL_SMOOTH_EDGES, 0,
+                "album covers smooth edges", UNIT_PIXEL, 0, 3, 1,
+                formatter_unit_0_is_off, getlang_unit_0_is_off, NULL),
     CHOICE_SETTING(F_THEMESETTING, album_covers_reflection,
                    LANG_CAROUSEL_REFLECTION, 1,
                    "album covers reflection", "off,short,tall", NULL, 3,

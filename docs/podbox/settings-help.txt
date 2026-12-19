@@ -1245,6 +1245,11 @@ How far the side covers stack back behind the front one in the 3D view.
 Draws the side covers face-on rather than angled, which reads as a row of
 covers rather than a tunnel.
 
+[album covers smooth edges]
+Smooths the stepped top and bottom edges of the angled covers in the 3D view,
+blending the last 1 to 3 rows at each edge; more is softer. Off leaves them
+stepped.
+
 [album covers pile fade]
 How far the two piles in the Flat view are blended towards the background, so
 the cover in the middle stands out. Zero leaves them solid.

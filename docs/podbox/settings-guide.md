@@ -580,6 +580,7 @@ Also reached as **Appearance** under `Settings > Playback > Now Playing Screen`.
 | 3D Centre Margin | The gap between the front cover and its neighbours in the 3D view. | 0 | **Adv** |
 | 3D Slide Tuck | How far the side covers stack back behind the front one in the 3D view. | 32 | **Adv** |
 | 3D Parallel Slides | Draws the side covers face-on rather than angled, which reads as a row of covers rather than a tunnel. | Yes | **Adv** |
+| 3D Smooth Edges | Smooths the stepped top and bottom edges of the angled covers in the 3D view, blending the last 1 to 3 rows at each edge; more is softer. Off leaves them stepped. | Off |  |
 | 3D Transition Speed | How quickly the 3D view settles after scrolling. No effect in Flat, which times itself off the wheel instead. | 325% | **Adv** |
 | Flat Pile Fade | How far the two piles in the Flat view are blended towards the background, so the cover in the middle stands out. Zero leaves them solid. | 0% | **Adv** |
 | Flat Pile Offset | How far below the middle cover the Flat view's piles sit. A cover eases down onto its pile as it leaves and back up as it arrives. | 0 px | **Adv** |
